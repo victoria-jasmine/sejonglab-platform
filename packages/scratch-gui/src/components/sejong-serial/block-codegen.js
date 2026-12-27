@@ -54,6 +54,8 @@ const convertBlock = (blocks, block, level, ctx) => {
     switch (op) {
     case 'event_whenflagclicked':
     case 'sejongEsp32S3_whenStart':
+    case 'sejongArduino_whenStart':
+    case 'sejongHuskyLens_whenStart':
         return [];
     case 'control_wait':
         return one(`delay(${Math.round(num(blocks, block, 'DURATION', 1) * 1000)});`);
@@ -194,6 +196,8 @@ const generateSketch = vm => {
             .forEach(block => {
                 if (block.opcode === 'event_whenflagclicked' ||
                     block.opcode === 'sejongEsp32S3_whenStart' ||
+                    block.opcode === 'sejongArduino_whenStart' ||
+                    block.opcode === 'sejongHuskyLens_whenStart' ||
                     block.opcode.startsWith('sejongArduino_') ||
                     block.opcode.startsWith('sejongEsp32S3_')) {
                     body.push(...convertStack(blocks, block.id, 1, ctx));

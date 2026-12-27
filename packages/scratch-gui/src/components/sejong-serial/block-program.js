@@ -249,6 +249,8 @@ const convertBlock = (blocks, block, ctx) => {
     case 'event_whenflagclicked':
     case 'sejongEsp32S3_whenStart':
     case 'sejongMicrobit_whenStart':
+    case 'sejongArduino_whenStart':
+    case 'sejongHuskyLens_whenStart':
         return [];
     case 'control_wait':
         return [`WAIT:${Math.round(num(blocks, block, 'DURATION', 1) * 1000)}`];
@@ -308,7 +310,12 @@ const convertBlock = (blocks, block, ctx) => {
     }
 };
 
-const hatOpcodes = ['event_whenflagclicked', 'sejongEsp32S3_whenStart'];
+const hatOpcodes = [
+    'event_whenflagclicked',
+    'sejongEsp32S3_whenStart',
+    'sejongArduino_whenStart',
+    'sejongHuskyLens_whenStart'
+];
 
 /**
  * Build a stored program from the first hat stack (or first device stack).

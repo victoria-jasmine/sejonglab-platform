@@ -36,6 +36,13 @@ class SejongLabArduinoBlocks {
         this.runtime = runtime;
         this.bus = getSerialBus();
         this._lastBtSeq = 0;
+        this._started = false;
+        runtime.on('PROJECT_START', () => {
+            this._started = true;
+        });
+        runtime.on('PROJECT_STOP_ALL', () => {
+            this._started = false;
+        });
         runtime.on('RUNTIME_DISPOSED', () => {
             this.bus.disconnect().catch(() => {});
         });
@@ -55,6 +62,13 @@ class SejongLabArduinoBlocks {
             subcategoryPrefix: '아두이노',
             subcategories: ['연결', '기본', 'LCD', '센서', '블루투스', '출력', '네오픽셀', 'MP3', '모터·서보', '도트매트릭스'],
             blocks: [
+                {
+                    opcode: 'whenStart',
+                    blockType: BlockType.HAT,
+                    text: '아두이노 시작 시 (깃발 클릭)',
+                    isEdgeActivated: true,
+                    restartExistingThreads: true
+                },
                 {
                     opcode: 'connect',
                     blockType: BlockType.COMMAND,
@@ -485,6 +499,10 @@ class SejongLabArduinoBlocks {
                 }
             }
         };
+    }
+
+    whenStart () {
+        return this._started;
     }
 
     connect () {

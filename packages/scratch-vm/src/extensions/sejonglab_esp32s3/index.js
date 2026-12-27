@@ -62,8 +62,14 @@ class SejongLabEsp32S3Blocks {
         runtime.on('RUNTIME_DISPOSED', () => {
             this.bus.disconnect().catch(() => {});
         });
-        runtime.on('PROJECT_RUN_START', () => {
+        // PROJECT_START is emitted by Runtime.greenFlag() itself.
+        // (PROJECT_RUN_START only fires once a thread is already running,
+        // so a lone device start stack would never trigger.)
+        runtime.on('PROJECT_START', () => {
             this._started = true;
+        });
+        runtime.on('PROJECT_STOP_ALL', () => {
+            this._started = false;
         });
     }
 
@@ -88,7 +94,7 @@ class SejongLabEsp32S3Blocks {
                 {
                     opcode: 'whenStart',
                     blockType: BlockType.HAT,
-                    text: 'ESP32-S3 시작 시',
+                    text: 'ESP32-S3 시작 시 (깃발 클릭)',
                     isEdgeActivated: true,
                     restartExistingThreads: true
                 },

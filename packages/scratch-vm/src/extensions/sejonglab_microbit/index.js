@@ -66,8 +66,14 @@ class SejongLabMicrobitBlocks {
         runtime.on('RUNTIME_DISPOSED', () => {
             this.bus.disconnect().catch(() => {});
         });
-        runtime.on('PROJECT_RUN_START', () => {
+        // PROJECT_START is emitted by Runtime.greenFlag() itself.
+        // (PROJECT_RUN_START only fires once a thread is already running,
+        // so a lone device start stack would never trigger.)
+        runtime.on('PROJECT_START', () => {
             this._started = true;
+        });
+        runtime.on('PROJECT_STOP_ALL', () => {
+            this._started = false;
         });
     }
 
@@ -89,7 +95,7 @@ class SejongLabMicrobitBlocks {
                 cmd('disconnect', '마이크로비트 V2 연결 끊기'),
                 bool('isConnected', '마이크로비트 V2 연결됨?'),
                 '---',
-                hat('whenStart', '마이크로비트 V2 메인 프로그램 시작'),
+                hat('whenStart', '마이크로비트 V2 메인 프로그램 시작 (깃발 클릭)'),
                 hat('whenButton', '버튼 [BTN]가 눌렸을 때', {BTN: menuArg('buttons', 'A')}),
                 hat('whenPinConnected', '포트 [PIN]가 연결됐을 때', {
                     PIN: {type: ArgumentType.STRING, menu: 'touchPins', defaultValue: '0'}

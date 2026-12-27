@@ -34,6 +34,14 @@ const bool = (opcode, text, args) => ({
     text,
     arguments: args || {}
 });
+const hat = (opcode, text) => ({
+    opcode,
+    blockType: BlockType.HAT,
+    text,
+    isEdgeActivated: true,
+    restartExistingThreads: true,
+    arguments: {}
+});
 const numArg = defaultValue => ({type: ArgumentType.NUMBER, defaultValue});
 const strArg = defaultValue => ({type: ArgumentType.STRING, defaultValue});
 const menuArg = (menu, defaultValue) => ({type: ArgumentType.STRING, menu, defaultValue});
@@ -45,6 +53,13 @@ class SejongLabHuskyLensBlocks {
     constructor (runtime) {
         this.runtime = runtime;
         this.bus = getSerialBus();
+        this._started = false;
+        runtime.on('PROJECT_START', () => {
+            this._started = true;
+        });
+        runtime.on('PROJECT_STOP_ALL', () => {
+            this._started = false;
+        });
         runtime.on('RUNTIME_DISPOSED', () => {
             this.bus.disconnect().catch(() => {});
         });
@@ -64,6 +79,7 @@ class SejongLabHuskyLensBlocks {
             subcategoryPrefix: '허스키렌즈',
             subcategories: ['기본', '결과', 'ID 결과', '개수', 'ID 개수', '학습', '화면', '저장'],
             blocks: [
+                hat('whenStart', '허스키렌즈 시작 시 (깃발 클릭)'),
                 cmd('init', '허스키렌즈 [MODE] 초기화 성공할 때까지', {
                     MODE: menuArg('linkModes', 'I2C')
                 }),
@@ -187,6 +203,10 @@ class SejongLabHuskyLensBlocks {
                 }
             }
         };
+    }
+
+    whenStart () {
+        return this._started;
     }
 
     async init (args) {
