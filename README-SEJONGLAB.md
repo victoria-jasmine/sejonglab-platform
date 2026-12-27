@@ -112,26 +112,33 @@ D0, D1은 USB 시리얼 통신용이라 사용하지 마세요.
   센서형 요청은 0/빈 값 응답): 화면(TFT), 카메라, 얼굴/QR/동작 AI,
   오디오·음성 인식/합성, TF 카드, 가속도/자세(IMU), 주변광.
 - **UNIHIKER K10 전용 펌웨어** `firmware/sejonglab_k10/sejonglab_k10.ino`:
-  블록 확장은 '세종랩 ESP32-S3' 하나로 공용하고 펌웨어만 보드별로 고릅니다.
-  화면(ILI9341 240x320, 방향/배경색/캐시 표시/텍스트 줄·좌표/점/선/원/사각형/
-  QR 표시·지우기/지우기), 카메라 화면 표시(GC2145, JPEG 디코딩해 TFT에 표시),
-  RGB LED x3(GPIO46, WS2812 RMT 구동, 부팅 시 초록 자가 테스트),
-  버튼 A/B(XL9535 경유), 자세/온도(AHT20)/주변광(LTR303ALS)/가속도(SC7A20H),
-  소리 레벨(ES7243E 마이크), 스피커 음표/내장 음악(I2S)이 실제로 동작합니다.
-  TF 카드(SPI: SCLK44/MOSI42/MISO41/CS40, 공식 회로도에서 해독):
-  사진 JPEG 저장, BMP/JPEG 이미지 표시(로컬 이미지는 TF의 local.bmp/image.bmp),
-  WAV 오디오 재생, 마이크 녹음 WAV 저장이 동작합니다.
-  동작 감지 AI는 카메라 프레임 차이로 구현했습니다(민감도 블록 반영).
-  미지원(`UNSUPPORTED`)과 사유: 얼굴 감지/인식/학습·고양이/강아지 얼굴·색상 감지
-  (esp-dl AI 모델이 Arduino 코어에 없음), QR 코드 내용 읽기(QR 디코더 없음),
-  음성 인식/음성 합성(공식 SDK 모델 필요), PNG 이미지 표시(PNG 디코더 없음,
-  BMP/JPEG 사용), MP3 재생(MP3 디코더 없음, WAV 사용).
-  화면 텍스트는 영문/숫자만 표시됩니다(한글 글꼴 없음).
-  필요 라이브러리: Adafruit ILI9341, Adafruit GFX Library
-  (QR 소스는 ESP-IDF 헤더와 이름 충돌을 피해 펌웨어 폴더에 내장, MIT).
-  보드 설정: ESP32S3 Dev Module, USB CDC On Boot: Enabled, Flash Size: 16MB,
-  PSRAM: OPI PSRAM.
-### UNIHIKER K10 회로도 대조표 (DFR0992 Rev V1.0, 2026-12-28 점검)
+  DFRobot 공식 BSP(`UNIHIKER:esp32` 0.0.5, 추가 보드 URL
+  https://downloadcd.dfrobot.com.cn/UNIHIKER/package_unihiker_index.json)에
+  포함된 공식 라이브러리 `unihiker_k10`/`AIRecognition`/`asr`
+  (MIT License, Copyright DFRobot)로 하드웨어를 제어합니다. 라이브러리는
+  저장소에 복사하지 않고 BSP 설치본을 사용하며, 컴파일 결과물만
+  플랫폼에 내장(embed)합니다. 블록 확장은 '세종랩 ESP32-S3' 하나로
+  공용하고 펌웨어만 보드별로 고릅니다.
+  공식 API로 동작하는 것: 화면(방향/배경색/캔버스 텍스트 줄·좌표(한국어
+  24x24 글꼴 포함)/점/선/원/사각형/QR 표시·지우기), 카메라 배경 표시,
+  RGB LED x3(색상/밝기), 버튼 A/B, 온도(AHT20)/주변광/가속도/자세,
+  소리 레벨, 내장 음악/음표, TF 카드 사진 저장·이미지 표시·오디오
+  재생·녹음 저장, AI 얼굴 감지/인식/학습/삭제·고양이/강아지 얼굴·
+  QR 코드 내용 읽기·동작 감지(민감도 반영), 음성 인식(중국어/영어
+  명령어, 깨우기 감지), 음성 합성(중국어).
+  미지원(`UNSUPPORTED`)과 사유: 색상 감지(공식 AI 모드에 없음),
+  한국어 음성 인식(공식 ASR은 중국어/영어만 지원), 내장 음악 PYTHON
+  (공식 Melodies에 없어 NYAN으로 대체 재생).
+  음성 인식/합성 모델 파티션(0x510000/0x985000)은 공장 펌웨어의 것을
+  그대로 사용합니다. 브라우저 펌웨어 업로드는 이 영역을 건드리지
+  않으므로, 모델이 지워진 보드에서는 음성 기능이 동작하지 않습니다.
+  컴파일(저장소 루트에서):
+  `arduino-cli compile --fqbn UNIHIKER:esp32:k10:CDCOnBoot=cdc,PSRAM=opi
+  --build-property "compiler.cpp.extra_flags=-I$PWD/firmware"
+  --output-dir /tmp/fw-k10 firmware/sejonglab_k10`
+  내장(embed): `node firmware/embed-firmware.js --k10-dir /tmp/fw-k10
+  --boot-app0 <UNIHIKER BSP>/tools/partitions/boot_app0.bin`
+### UNIHIKER K10 회로도 대조표 (DFR0992 Rev V1.0, 2026-12-28 점검, 참고 자료)
 
 | 부품 | 회로도 연결 | 기존 코드 | 수정 |
 | --- | --- | --- | --- |

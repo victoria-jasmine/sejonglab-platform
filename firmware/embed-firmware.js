@@ -18,10 +18,11 @@
  *     --boot-app0 <esp32 core>/tools/partitions/boot_app0.bin \
  *     --microbit firmware/sejonglab_microbit/sejonglab_microbit.py
  *
- * K10 compile (16MB flash):
- *   arduino-cli compile \
- *     --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=default,PSRAM=opi \
+ * K10 compile (DFRobot official BSP UNIHIKER:esp32, MIT libraries):
+ *   arduino-cli compile --fqbn UNIHIKER:esp32:k10:CDCOnBoot=cdc,PSRAM=opi \
+ *     --build-property "compiler.cpp.extra_flags=-I$PWD/firmware" \
  *     --output-dir /tmp/fw-k10 firmware/sejonglab_k10
+ *   (--boot-app0: <UNIHIKER BSP>/tools/partitions/boot_app0.bin)
  * Camera board compile:
  *   arduino-cli compile \
  *     --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=default,PSRAM=opi \
@@ -107,7 +108,7 @@ if (esp32Dir) {
 const k10Dir = option('--k10-dir');
 if (k10Dir) {
     embedEsp32Variant(k10Dir, 'sejonglab_k10', 'k10-firmware.js',
-        'sejonglab_k10.ino (UNIHIKER K10, esp32:esp32:esp32s3, CDCOnBoot=cdc, FlashSize=16M)');
+        'sejonglab_k10.ino (UNIHIKER K10 official BSP UNIHIKER:esp32:k10, CDCOnBoot=cdc, PSRAM=opi)');
 }
 
 const s3camDir = option('--s3cam-dir');
