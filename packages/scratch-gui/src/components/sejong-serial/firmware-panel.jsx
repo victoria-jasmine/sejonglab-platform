@@ -54,14 +54,17 @@ const FirmwarePanel = () => {
         }));
         const totalBytes = fileArray.reduce((sum, file) => sum + file.data.length, 0);
         const writtenByFile = fileArray.map(() => 0);
-        const chip = await flashEsp32Firmware(port, fileArray, {
-            onProgress: (fileIndex, written) => {
-                writtenByFile[fileIndex] = written;
+        const result = await flashEsp32Firmware(port, fileArray, {
+            onProgress: (fileIndex, written, total) => {
+                // esptool-js reports compressed bytes, so scale each
+                // file's fraction by its uncompressed size.
+                writtenByFile[fileIndex] = total > 0 ?
+                    (written / total) * fileArray[fileIndex].data.length : 0;
                 const writtenTotal = writtenByFile.reduce((sum, value) => sum + value, 0);
                 setProgress(Math.min(100, Math.round((writtenTotal / totalBytes) * 100)));
             }
         });
-        return chip;
+        return result;
     }, []);
 
     const handleFlash = useCallback(async () => {
@@ -82,8 +85,10 @@ const FirmwarePanel = () => {
                 await flashUno(port);
                 setMessage('아두이노 우노 펌웨어 업로드 완료! 이제 "장치 추가"로 연결해 보세요.');
             } else {
-                const chip = await flashEsp32(port);
-                setMessage(`ESP32-S3 펌웨어 업로드 완료! (${chip}) 이제 "장치 추가"로 연결해 보세요.`);
+                const {chip, resetOk} = await flashEsp32(port);
+                const resetHint = resetOk ? '' :
+                    ' 보드가 자동으로 다시 시작되지 않으면 리셋(EN) 버튼을 누르거나 USB를 뽑았다 다시 꽂아 주세요.';
+                setMessage(`ESP32-S3 펌웨어 업로드 완료! (${chip})${resetHint} 이제 "장치 추가"로 연결해 보세요.`);
             }
             setProgress(100);
             setStatus('done');

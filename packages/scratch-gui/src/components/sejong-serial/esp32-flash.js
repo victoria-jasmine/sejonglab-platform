@@ -12,7 +12,8 @@
  * @param {SerialPort} port - closed Web Serial port for the ESP32-S3
  * @param {Array<{data: Uint8Array, address: number}>} fileArray - images to write
  * @param {object} [callbacks] - {onLog(text), onProgress(fileIndex, written, total)}
- * @returns {Promise<string>} chip name reported by the bootloader
+ * @returns {Promise<{chip: string, resetOk: boolean}>} chip name and whether
+ *     the post-flash reset succeeded (flashing itself already succeeded)
  */
 const flashEsp32Firmware = async (port, fileArray, callbacks = {}) => {
     const {ESPLoader, Transport} = await import('esptool-js');
@@ -41,8 +42,18 @@ const flashEsp32Firmware = async (port, fileArray, callbacks = {}) => {
                 if (callbacks.onProgress) callbacks.onProgress(fileIndex, written, total);
             }
         });
-        await loader.softReset(false);
-        return chip;
+        // softReset only works on ESP8266; ESP32 chips need a hard reset
+        // (EN toggle). The firmware is already written and verified at
+        // this point, so a reset failure must not fail the upload: the
+        // student can press the board's reset button instead.
+        let resetOk = true;
+        try {
+            await loader.after('hard_reset');
+        } catch (error) {
+            resetOk = false;
+            if (callbacks.onLog) callbacks.onLog(`reset failed: ${(error && error.message) || error}`);
+        }
+        return {chip, resetOk};
     } finally {
         try {
             await transport.disconnect();
