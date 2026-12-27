@@ -188,6 +188,11 @@ D0, D1은 USB 시리얼 통신용이라 사용하지 마세요.
   버튼 B는 없고(GPIO14가 카메라 Y6), 얼굴/QR 등 AI 인식·녹음·TF 카드 저장은
   아직 `UNSUPPORTED`입니다. 보드 설정: XIAO_ESP32S3, USB CDC On Boot: Enabled,
   PSRAM: OPI PSRAM, Flash Size: 8MB. 일반 ESP32-S3 선택지는 그대로 유지됩니다.
+- 팔레트 보드 필터: 메뉴바의 ESP32-S3 보드 선택(전체/일반 ESP32-S3/
+  UNIHIKER K10/XIAO ESP32S3 Sense/ESP32-S3 카메라 보드)에서 고른 보드가
+  지원하는 블록만 팔레트에 표시됩니다. 화면·AI·음성 등은 K10 전용,
+  소리 레벨은 K10/XIAO 전용이며, 선택은 브라우저에 저장됩니다.
+  작업공간에 이미 있는 블록은 삭제되지 않습니다.
 - 프로토콜: `ESP32_` 접두 텍스트 명령, 응답은 `SENSOR:<키>:<숫자>` /
   `VALUE:<키>:<문자열>` / `EVENT:<키>:<값>` 형식입니다.
   예) `ESP32_DWRITE:<핀>:<0|1>`, `ESP32_AREAD:<핀>` → `SENSOR:ESP32_AREAD_<핀>:<값>`,

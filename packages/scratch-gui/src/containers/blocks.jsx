@@ -78,6 +78,7 @@ class Blocks extends React.Component {
             'handleMonitorsUpdate',
             'handleExtensionAdded',
             'handleBlocksInfoUpdate',
+            'handleBoardChange',
             'onTargetsUpdate',
             'onVisualReport',
             'onWorkspaceUpdate',
@@ -183,6 +184,9 @@ class Blocks extends React.Component {
             this.setLocale();
         }
 
+        // SejongLab: board selector changes which device blocks the
+        // palette shows; regenerate the toolbox XML to apply the filter.
+        window.addEventListener('sejong-board-change', this.handleBoardChange);
         window.addEventListener('load-extension', () => {
             this.props.vm.extensionManager.loadExtensionURL('faceSensing').then(() => {
                 this.handleCategorySelected('faceSensing');
@@ -255,6 +259,7 @@ class Blocks extends React.Component {
         this.ScratchBlocks.WidgetDiv.hide();
         this.ScratchBlocks.getFocusManager().focusNode(this.workspace);
         this.workspace.dispose();
+        window.removeEventListener('sejong-board-change', this.handleBoardChange);
         clearTimeout(this.toolboxUpdateTimeout);
 
         // Clear the flyout blocks so that they can be recreated on mount.
@@ -592,6 +597,12 @@ class Blocks extends React.Component {
             this.ScratchBlocks.getMainWorkspace().getTheme()
         );
         // Update the toolbox with new blocks if possible
+        const toolboxXML = this.getToolboxXML();
+        if (toolboxXML) {
+            this.props.updateToolboxState(toolboxXML);
+        }
+    }
+    handleBoardChange () {
         const toolboxXML = this.getToolboxXML();
         if (toolboxXML) {
             this.props.updateToolboxState(toolboxXML);

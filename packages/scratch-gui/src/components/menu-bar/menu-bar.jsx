@@ -30,6 +30,7 @@ import ModeMenu from './mode-menu.jsx';
 import AboutMenu from './about-menu.jsx';
 import DeviceButton from '../sejong-serial/device-button.jsx';
 import ModeToggle from '../sejong-serial/mode-toggle.jsx';
+import BoardSelect from '../sejong-serial/board-select.jsx';
 import FirmwarePanel from '../sejong-serial/firmware-panel.jsx';
 
 import {openTipsLibrary, openDebugModal} from '../../reducers/modals';
@@ -383,6 +384,7 @@ class MenuBar extends React.Component {
                         <DeviceButton />
                         <FirmwarePanel />
                         <ModeToggle />
+                        <BoardSelect />
                         {this.props.isTotallyNormal && (<ModeMenu
                             onSetMode={this.handleSetMode}
                             modeNow={this.props.modeNow}

@@ -904,6 +904,8 @@ class Runtime extends EventEmitter {
         // block group, so long device palettes split into menu sub-items.
         categoryInfo.subcategories = extensionInfo.subcategories || null;
         categoryInfo.subcategoryPrefix = extensionInfo.subcategoryPrefix || null;
+        // SejongLab: optional per-board palette filtering (see getBlocksXML).
+        categoryInfo.boardSupport = extensionInfo.boardSupport || null;
 
         for (const menuName in extensionInfo.menus) {
             if (Object.prototype.hasOwnProperty.call(extensionInfo.menus, menuName)) {
@@ -1417,6 +1419,30 @@ class Runtime extends EventEmitter {
                 return blockFilterIncludesTarget && !block.info.hideFromPalette;
             });
 
+            // SejongLab board filtering: an extension may declare which
+            // boards each block works on (boardSupport.blocks[opcode]);
+            // unlisted blocks work everywhere. The selected board is kept
+            // in localStorage by the GUI selector. This only filters the
+            // palette; blocks already in the workspace are untouched.
+            let visibleBlocks = paletteBlocks;
+            const boardSupport = categoryInfo.boardSupport;
+            if (boardSupport && typeof localStorage !== 'undefined') {
+                let selected = null;
+                try {
+                    selected = localStorage.getItem(boardSupport.storageKey);
+                } catch {
+                    selected = null;
+                }
+                selected = selected || boardSupport.defaultBoard;
+                if (selected && selected !== 'all') {
+                    visibleBlocks = paletteBlocks.filter(block => {
+                        if (block.info === '---') return true;
+                        const boards = boardSupport.blocks[block.info.opcode];
+                        return !boards || boards.includes(selected);
+                    });
+                }
+            }
+
             const colorXML = `colour="${color1}" secondaryColour="${color2}"`;
 
             // Use a menu icon if there is one. Otherwise, use the block icon. If there's no icon,
@@ -1449,7 +1475,7 @@ class Runtime extends EventEmitter {
             const subcategories = categoryInfo.subcategories;
             if (Array.isArray(subcategories) && subcategories.length > 1) {
                 const groups = [[]];
-                for (const block of paletteBlocks) {
+                for (const block of visibleBlocks) {
                     if (block.info === '---') {
                         groups.push([]);
                     } else {
@@ -1458,22 +1484,23 @@ class Runtime extends EventEmitter {
                 }
                 if (groups.length === subcategories.length) {
                     const prefix = categoryInfo.subcategoryPrefix || name;
-                    return groups.map((group, index) => {
+                    return groups.flatMap((group, index) => {
+                        if (group.length === 0) return [];
                         const label = subcategories[index];
                         const categoryName = index === 0 ? name : `${prefix}·${label}`;
                         const itemId = index === 0 ?
                             categoryInfo.id :
                             `${categoryInfo.id}-${index}`;
                         const labelXML = `<label text="${label}"></label>`;
-                        return makeCategory(
+                        return [makeCategory(
                             categoryName, itemId,
-                            labelXML + group.map(block => block.xml).join(''));
+                            labelXML + group.map(block => block.xml).join(''))];
                     });
                 }
             }
 
             return [makeCategory(
-                name, categoryInfo.id, paletteBlocks.map(block => block.xml).join(''))];
+                name, categoryInfo.id, visibleBlocks.map(block => block.xml).join(''))];
         });
     }
 

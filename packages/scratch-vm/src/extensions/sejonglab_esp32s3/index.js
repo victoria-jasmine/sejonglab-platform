@@ -53,6 +53,39 @@ const strArg = defaultValue => ({type: ArgumentType.STRING, defaultValue});
 const menuArg = (menu, defaultValue) => ({type: ArgumentType.STRING, menu, defaultValue});
 const colorArg = defaultValue => ({type: ArgumentType.COLOR, defaultValue});
 
+// Board support for palette filtering. The block set is shared, but each
+// firmware variant only drives the hardware its board actually has
+// (see README-SEJONGLAB.md "ESP32-S3 펌웨어"). Blocks not listed here work
+// on every board; the runtime hides the rest from the palette only, so
+// blocks already in the workspace keep working.
+const K10_ONLY = [
+    'screenInit', 'cameraShow', 'screenBg', 'screenFlush', 'screenClear',
+    'screenLocalImage', 'screenTfImage', 'cameraSave', 'screenTextLine',
+    'screenClearLine', 'screenText', 'screenPoint', 'screenLineWidth',
+    'screenLine', 'screenCircle', 'screenRect', 'screenQr', 'screenQrClear',
+    'gesture', 'ambientLight', 'acceleration',
+    'musicPlay', 'musicStop', 'notePlay', 'tfAudioPlay', 'tfAudioStop',
+    'audioRecord',
+    'aiMode', 'aiDetected', 'faceAttr', 'faceLearn', 'faceRecognize',
+    'faceDone', 'faceId', 'faceDelete', 'faceDeleteAll', 'petFaceAttr',
+    'qrRead', 'motionSensitivity', 'speechSetup', 'speechCommandAdd',
+    'speechCommandDetected', 'speechAwake', 'ttsSpeed', 'ttsSpeak'
+];
+// XIAO Sense and K10 have microphones; generic/camera boards do not.
+const MIC_BOARDS = ['k10', 'xiao'];
+
+const boardSupport = () => {
+    const blocks = {};
+    for (const opcode of K10_ONLY) blocks[opcode] = ['k10'];
+    blocks.soundLevel = MIC_BOARDS;
+    return {
+        // Shared with the GUI board selector (board-select.jsx).
+        storageKey: 'sejonglab.esp32s3.board',
+        defaultBoard: 'all',
+        blocks
+    };
+};
+
 class SejongLabEsp32S3Blocks {
     constructor (runtime) {
         this.runtime = runtime;
@@ -85,6 +118,7 @@ class SejongLabEsp32S3Blocks {
             color2: '#3D2BC4',
             color3: '#2E20A0',
             subcategoryPrefix: 'ESP32-S3',
+            boardSupport: boardSupport(),
             subcategories: ['연결', '시리얼', '핀', '시스템', '화면', '센서', 'LED', '오디오', 'AI'],
             blocks: [
                 cmd('connect', 'ESP32-S3 연결하기'),
