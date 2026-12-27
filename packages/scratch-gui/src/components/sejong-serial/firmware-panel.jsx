@@ -13,6 +13,33 @@ const base64ToBytes = base64 => {
     return bytes;
 };
 
+// The K10 firmware module is split into chunk files below 1 MB each;
+// k10-firmware.js is a manifest naming the chunk count. Load every chunk
+// and concatenate its fragments per flash address.
+const loadK10Firmware = async () => {
+    const manifestModule = await import('./firmware/k10-firmware.js');
+    const {chunkCount} = manifestModule.default || manifestModule;
+    const chunkModules = await Promise.all(
+        Array.from({length: chunkCount}, (_, index) =>
+            import(`./firmware/k10-firmware-${index + 1}.js`))
+    );
+    const imagesByAddress = new Map();
+    for (const chunkModule of chunkModules) {
+        for (const fragment of chunkModule.default || chunkModule) {
+            const image = imagesByAddress.get(fragment.address);
+            if (image) {
+                image.data += fragment.data;
+            } else {
+                imagesByAddress.set(fragment.address, {
+                    address: fragment.address,
+                    data: fragment.data
+                });
+            }
+        }
+    }
+    return {images: [...imagesByAddress.values()]};
+};
+
 /**
  * Menu-bar button + overlay panel for one-click firmware upload.
  * Students pick their board, choose the USB port, and the matching
@@ -46,14 +73,17 @@ const FirmwarePanel = () => {
     }, []);
 
     const flashEsp32 = useCallback(async (port, variant) => {
-        const firmwareModule = variant === 'k10' ?
-            await import('./firmware/k10-firmware.js') :
-            (variant === 'xiao-sense' ?
+        let firmware;
+        if (variant === 'k10') {
+            firmware = await loadK10Firmware();
+        } else {
+            const firmwareModule = variant === 'xiao-sense' ?
                 await import('./firmware/xiao-sense-firmware.js') :
                 (variant === 'esp32s3cam' ?
                     await import('./firmware/esp32s3cam-firmware.js') :
-                    await import('./firmware/esp32s3-firmware.js')));
-        const firmware = firmwareModule.default || firmwareModule;
+                    await import('./firmware/esp32s3-firmware.js'));
+            firmware = firmwareModule.default || firmwareModule;
+        }
         const fileArray = firmware.images.map(image => ({
             data: base64ToBytes(image.data),
             address: image.address
