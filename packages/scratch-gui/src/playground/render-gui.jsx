@@ -8,9 +8,14 @@ import HashParserHOC from '../lib/hash-parser-hoc.jsx';
 import log from '../lib/log.js';
 import {PLATFORM} from '../lib/platform.js';
 
-const onClickLogo = () => {
-    window.location = 'https://scratch.mit.edu';
-};
+const onClickAbout = [{
+    title: '세종랩 플랫폼 정보',
+    onClick: () => {
+        // eslint-disable-next-line no-alert
+        alert('세종랩 플랫폼은 오픈소스 스크래치 편집기(AGPL-3.0)를 기반으로 한 세종랩의 서비스입니다. ' +
+            '이 프로젝트는 Scratch Foundation과 제휴·보증 관계가 없습니다.');
+    }
+}];
 
 const handleTelemetryModalCancel = () => {
     log('User canceled telemetry modal');
@@ -82,7 +87,7 @@ export default appTarget => {
                 showComingSoon
                 backpackHost={backpackHost}
                 canSave={false}
-                onClickLogo={onClickLogo}
+                onClickAbout={onClickAbout}
             />
     );
 };

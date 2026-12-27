@@ -12,18 +12,7 @@ import queryString from 'query-string';
  * @returns {string} the preferred locale
  */
 const detectLocale = supportedLocales => {
-    let locale = 'en'; // default
-    let browserLocale = window.navigator.userLanguage || window.navigator.language;
-    browserLocale = browserLocale.toLowerCase();
-    // try to set locale from browserLocale
-    if (supportedLocales.includes(browserLocale)) {
-        locale = browserLocale;
-    } else {
-        browserLocale = browserLocale.split('-')[0];
-        if (supportedLocales.includes(browserLocale)) {
-            locale = browserLocale;
-        }
-    }
+    const locale = 'ko'; // SejongLab default
 
     const queryParams = queryString.parse(location.search);
     // Flatten potential arrays and remove falsy values

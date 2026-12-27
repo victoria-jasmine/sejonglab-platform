@@ -47,9 +47,19 @@ import gdxforConnectionIconURL from './gdxfor/gdxfor-illustration.svg';
 import gdxforConnectionSmallIconURL from './gdxfor/gdxfor-small.svg';
 
 import faceSensingIconURL from './faceSensing/faceSensing.png';
+import sejongEsp32IconURL from './sejongEsp32/sejong-esp32.svg';
+import sejongEsp32InsetIconURL from './sejongEsp32/sejong-esp32-small.svg';
 import faceSensingInsetIconURL from './faceSensing/faceSensing-small.svg';
 
 export default [
+    {
+        name: '세종랩 ESP32',
+        extensionId: 'sejongEsp32',
+        iconURL: sejongEsp32IconURL,
+        insetIconURL: sejongEsp32InsetIconURL,
+        description: 'ESP32·아두이노 보드를 웹시리얼로 연결해 제어해요.',
+        featured: true
+    },
     {
         name: (
             <FormattedMessage
