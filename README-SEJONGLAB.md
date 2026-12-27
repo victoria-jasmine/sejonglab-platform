@@ -105,6 +105,28 @@ D0, D1은 USB 시리얼 통신용이라 사용하지 마세요.
 
 Web Serial은 PC Chrome·Edge에서만 동작하며, 포트 선택은 사용자 클릭이 필요합니다.
 
+## 펌웨어 원클릭 업로드
+
+상단 메뉴바의 **펌웨어 업로드** 버튼으로 학생이 Arduino IDE 없이 플랫폼에서
+바로 보드에 세종랩 펌웨어를 올릴 수 있습니다.
+
+1. 보드 선택(아두이노 우노 / ESP32-S3) → 보드를 USB로 연결
+2. "펌웨어 업로드 시작" → 포트 선택창에서 보드 포트 선택
+3. 진행률이 100%가 되면 "장치 추가"로 연결
+
+- 우노: STK500 프로토콜로 브라우저에서 직접 플래싱
+  (`packages/scratch-gui/src/components/sejong-serial/stk500.js`,
+  페이지 기록 후 읽어 검증). 펌웨어는 Intel HEX 텍스트로 내장.
+- ESP32-S3: Espressif 공식 `esptool-js`로 플래싱
+  (`.../sejong-serial/esp32-flash.js`). bootloader(0x0)·partitions(0x8000)·
+  boot_app0(0xe000)·app(0x10000) 바이너리를 base64 텍스트로 내장.
+- 내장 펌웨어 모듈은 `.../sejong-serial/firmware/`에 있으며 동적 import로
+  필요할 때만 내려받습니다. 펌웨어를 수정하면 arduino-cli로 다시 컴파일한 뒤
+  `node firmware/embed-firmware.js`로 다시 내장하세요(사용법은 파일 상단 주석).
+- 주의: PC Chrome·Edge 전용. 포트가 안 보이면 USB 드라이버(CH340/CP210x)
+  설치가 필요할 수 있고, ESP32-S3는 보드에 따라 BOOT 버튼을 누른 채
+  업로드를 시작해야 합니다. 업로드 중 기존 보드 연결은 자동으로 끊어집니다.
+
 ## 빌드와 실행
 
 ```sh

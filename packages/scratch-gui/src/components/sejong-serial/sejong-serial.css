@@ -181,3 +181,32 @@
     color: #575e75;
     cursor: pointer;
 }
+
+.firmware-steps {
+    margin: 0.4rem 0;
+    padding-left: 1.2rem;
+    color: #575e75;
+}
+
+.firmware-progress-track {
+    margin-top: 0.5rem;
+    height: 0.6rem;
+    border-radius: 0.3rem;
+    background: #eef2f8;
+    overflow: hidden;
+}
+
+.firmware-progress-bar {
+    height: 100%;
+    background: #0fbd8c;
+    transition: width 0.2s ease;
+}
+
+.firmware-progress-error {
+    background: #ff6680;
+}
+
+.firmware-progress-label {
+    font-weight: bold;
+    color: #575e75;
+}

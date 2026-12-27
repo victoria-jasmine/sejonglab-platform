@@ -1,0 +1,204 @@
+import React, {useCallback, useState} from 'react';
+import classNames from 'classnames';
+
+import {getSerialBus} from './serial-bus.js';
+import {flashUnoFirmware, parseIntelHex} from './stk500.js';
+import {flashEsp32Firmware} from './esp32-flash.js';
+import styles from './sejong-serial.css';
+
+const base64ToBytes = base64 => {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+};
+
+/**
+ * Menu-bar button + overlay panel for one-click firmware upload.
+ * Students pick their board, choose the USB port, and the matching
+ * SejongLab firmware is flashed from the browser (STK500 for Uno,
+ * esptool-js for ESP32-S3) without Arduino IDE.
+ */
+const FirmwarePanel = () => {
+    const bus = getSerialBus();
+    const [open, setOpen] = useState(false);
+    const [board, setBoard] = useState('uno');
+    const [status, setStatus] = useState('idle'); // idle | flashing | done | error
+    const [progress, setProgress] = useState(0);
+    const [message, setMessage] = useState('');
+
+    const flashUno = useCallback(async port => {
+        const firmwareModule = await import('./firmware/uno-firmware.js');
+        const firmware = firmwareModule.default || firmwareModule;
+        const image = parseIntelHex(firmware.hex);
+        await port.open({baudRate: 115200});
+        try {
+            await flashUnoFirmware(port, image, (done, total) => {
+                setProgress(Math.round((done / total) * 100));
+            });
+        } finally {
+            try {
+                await port.close();
+            } catch {
+                // Port already closed.
+            }
+        }
+    }, []);
+
+    const flashEsp32 = useCallback(async port => {
+        const firmwareModule = await import('./firmware/esp32s3-firmware.js');
+        const firmware = firmwareModule.default || firmwareModule;
+        const fileArray = firmware.images.map(image => ({
+            data: base64ToBytes(image.data),
+            address: image.address
+        }));
+        const totalBytes = fileArray.reduce((sum, file) => sum + file.data.length, 0);
+        const writtenByFile = fileArray.map(() => 0);
+        const chip = await flashEsp32Firmware(port, fileArray, {
+            onProgress: (fileIndex, written) => {
+                writtenByFile[fileIndex] = written;
+                const writtenTotal = writtenByFile.reduce((sum, value) => sum + value, 0);
+                setProgress(Math.min(100, Math.round((writtenTotal / totalBytes) * 100)));
+            }
+        });
+        return chip;
+    }, []);
+
+    const handleFlash = useCallback(async () => {
+        if (!navigator.serial) {
+            setStatus('error');
+            setMessage('이 브라우저는 웹 시리얼을 지원하지 않아요. PC의 Chrome 또는 Edge에서 열어 주세요.');
+            return;
+        }
+        setStatus('flashing');
+        setProgress(0);
+        setMessage('보드 포트를 선택해 주세요…');
+        try {
+            // The serial bus read loop would fight the flasher for bytes.
+            if (bus.isConnected()) await bus.disconnect();
+            const port = await navigator.serial.requestPort();
+            setMessage('펌웨어를 올리는 중이에요. USB 케이블을 뽑지 마세요…');
+            if (board === 'uno') {
+                await flashUno(port);
+                setMessage('아두이노 우노 펌웨어 업로드 완료! 이제 "장치 추가"로 연결해 보세요.');
+            } else {
+                const chip = await flashEsp32(port);
+                setMessage(`ESP32-S3 펌웨어 업로드 완료! (${chip}) 이제 "장치 추가"로 연결해 보세요.`);
+            }
+            setProgress(100);
+            setStatus('done');
+        } catch (error) {
+            setStatus('error');
+            if (error && error.name === 'NotFoundError') {
+                setMessage('포트를 선택하지 않았어요. 보드를 USB로 연결한 뒤 다시 시도해 주세요. ' +
+                    '포트가 보이지 않으면 USB 드라이버(CH340/CP210x) 설치가 필요할 수 있어요.');
+            } else {
+                const bootHint = board === 'esp32s3' ?
+                    ' ESP32-S3는 BOOT 버튼을 누른 채로 업로드를 시작해야 할 때가 있어요.' : '';
+                setMessage(`업로드에 실패했어요: ${(error && error.message) || error} ` +
+                    `보드 종류와 포트를 확인하고 다시 시도해 주세요.${bootHint}`);
+            }
+        }
+    }, [board, bus, flashEsp32, flashUno]);
+
+    const flashing = status === 'flashing';
+
+    const handleToggle = useCallback(() => setOpen(prev => !prev), []);
+    const handleClose = useCallback(() => setOpen(false), []);
+    const handleSelectUno = useCallback(() => setBoard('uno'), []);
+    const handleSelectEsp32 = useCallback(() => setBoard('esp32s3'), []);
+
+    return (
+        <span>
+            <button
+                className={styles.deviceButton}
+                onClick={handleToggle}
+                title="Arduino IDE 없이 보드에 세종랩 펌웨어 올리기"
+            >
+                {'펌웨어 업로드'}
+            </button>
+            {open && (
+                <div className={styles.overlayPanel}>
+                    <div className={styles.overlayHeader}>
+                        <strong>{'펌웨어 업로드'}</strong>
+                        <button
+                            className={styles.serialClearButton}
+                            onClick={handleClose}
+                            disabled={flashing}
+                        >
+                            {'닫기'}
+                        </button>
+                    </div>
+                    <p className={styles.hintText}>
+                        {'처음 사용하는 보드는 세종랩 펌웨어를 먼저 올려야 블록으로 제어할 수 있어요. ' +
+                            'Arduino IDE 없이 여기서 바로 올릴 수 있습니다.'}
+                    </p>
+                    <div className={styles.serialRow}>
+                        <span className={styles.serialLabel}>{'보드 선택'}</span>
+                        <label className={styles.checkLabel}>
+                            <input
+                                type="radio"
+                                name="sejong-firmware-board"
+                                checked={board === 'uno'}
+                                onChange={handleSelectUno}
+                                disabled={flashing}
+                            />
+                            {'아두이노 우노'}
+                        </label>
+                        <label className={styles.checkLabel}>
+                            <input
+                                type="radio"
+                                name="sejong-firmware-board"
+                                checked={board === 'esp32s3'}
+                                onChange={handleSelectEsp32}
+                                disabled={flashing}
+                            />
+                            {'ESP32-S3'}
+                        </label>
+                    </div>
+                    <ol className={styles.firmwareSteps}>
+                        <li>{'보드를 USB 케이블로 PC에 연결해요.'}</li>
+                        <li>{'아래 버튼을 누르고, 포트 선택창에서 보드 포트를 골라요.'}</li>
+                        <li>{'업로드가 끝날 때까지 케이블을 뽑지 않아요.'}</li>
+                        <li>{'완료되면 "장치 추가" 버튼으로 보드를 연결해요.'}</li>
+                    </ol>
+                    {board === 'esp32s3' && (
+                        <p className={styles.hintText}>
+                            {'ESP32-S3 보드에 따라 BOOT 버튼을 누른 채로 업로드를 시작해야 할 수 있어요. ' +
+                                '실패하면 BOOT 버튼을 누른 상태로 다시 시도해 보세요.'}
+                        </p>
+                    )}
+                    <p className={styles.hintText}>
+                        {'포트가 보이지 않으면 USB 드라이버(CH340 또는 CP210x) 설치가 필요할 수 있어요. ' +
+                            '업로드 중에는 기존 보드 연결이 자동으로 끊어집니다.'}
+                    </p>
+                    <div className={styles.serialRow}>
+                        <button
+                            className={styles.serialSendButton}
+                            onClick={handleFlash}
+                            disabled={flashing}
+                        >
+                            {flashing ? '업로드 중…' : '펌웨어 업로드 시작'}
+                        </button>
+                        {status !== 'idle' && (
+                            <span className={styles.firmwareProgressLabel}>{`${progress}%`}</span>
+                        )}
+                    </div>
+                    {status !== 'idle' && (
+                        <div className={styles.firmwareProgressTrack}>
+                            <div
+                                className={classNames(styles.firmwareProgressBar, {
+                                    [styles.firmwareProgressError]: status === 'error'
+                                })}
+                                style={{width: `${progress}%`}}
+                            />
+                        </div>
+                    )}
+                    {message && <p className={styles.hintText}>{message}</p>}
+                </div>
+            )}
+        </span>
+    );
+};
+
+export default FirmwarePanel;
