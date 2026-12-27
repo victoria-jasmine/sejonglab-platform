@@ -78,6 +78,8 @@ class SejongLabEsp32S3Blocks {
             color1: '#4C35E8',
             color2: '#3D2BC4',
             color3: '#2E20A0',
+            subcategoryPrefix: 'ESP32-S3',
+            subcategories: ['연결', '시리얼', '핀', '시스템', '화면', '센서', 'LED', '오디오', 'AI'],
             blocks: [
                 cmd('connect', 'ESP32-S3 연결하기'),
                 cmd('disconnect', 'ESP32-S3 연결 끊기'),

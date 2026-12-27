@@ -12,7 +12,8 @@
  *   node firmware/embed-firmware.js \
  *     --uno /tmp/fw-uno/sejonglab_arduino.ino.hex \
  *     --esp32-dir /tmp/fw-esp32s3 \
- *     --boot-app0 <esp32 core>/tools/partitions/boot_app0.bin
+ *     --boot-app0 <esp32 core>/tools/partitions/boot_app0.bin \
+ *     --microbit firmware/sejonglab_microbit/sejonglab_microbit.py
  *
  * Required libraries for a full-featured build: Servo, LiquidCrystal I2C,
  * DHT sensor library, Adafruit NeoPixel, DFRobotDFPlayerMini, LedControl.
@@ -52,6 +53,15 @@ if (unoHex) {
             .map(line => `        '${line.trim()}'`).join(',\n')}\n    ].join('\\n')\n};\n`;
     fs.writeFileSync(path.join(outDir, 'uno-firmware.js'), body);
     console.log(`uno-firmware.js: ${hex.length} hex chars`);
+}
+
+const microbitPy = option('--microbit');
+if (microbitPy) {
+    const source = fs.readFileSync(microbitPy, 'utf8');
+    const body = `${header('sejonglab_microbit.py (MicroPython)')}` +
+        `module.exports = {\n    source: ${JSON.stringify(source)}\n};\n`;
+    fs.writeFileSync(path.join(outDir, 'microbit-firmware.js'), body);
+    console.log(`microbit-firmware.js: ${source.length} chars`);
 }
 
 const esp32Dir = option('--esp32-dir');

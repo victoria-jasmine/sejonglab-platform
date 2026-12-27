@@ -107,6 +107,22 @@ const FirmwarePanel = () => {
     const handleClose = useCallback(() => setOpen(false), []);
     const handleSelectUno = useCallback(() => setBoard('uno'), []);
     const handleSelectEsp32 = useCallback(() => setBoard('esp32s3'), []);
+    const handleSelectMicrobit = useCallback(() => setBoard('microbit'), []);
+
+    const handleDownloadMicrobit = useCallback(async () => {
+        const firmwareModule = await import('./firmware/microbit-firmware.js');
+        const firmware = firmwareModule.default || firmwareModule;
+        const blob = new Blob([firmware.source], {type: 'text/x-python'});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'main.py';
+        link.click();
+        URL.revokeObjectURL(url);
+        setStatus('done');
+        setProgress(100);
+        setMessage('main.py 파일을 내려받았어요. MICROBIT 드라이브에 복사한 뒤 "장치 추가"로 연결해 보세요.');
+    }, []);
 
     return (
         <span>
@@ -155,13 +171,32 @@ const FirmwarePanel = () => {
                             />
                             {'ESP32-S3'}
                         </label>
+                        <label className={styles.checkLabel}>
+                            <input
+                                type="radio"
+                                name="sejong-firmware-board"
+                                checked={board === 'microbit'}
+                                onChange={handleSelectMicrobit}
+                                disabled={flashing}
+                            />
+                            {'마이크로비트'}
+                        </label>
                     </div>
-                    <ol className={styles.firmwareSteps}>
-                        <li>{'보드를 USB 케이블로 PC에 연결해요.'}</li>
-                        <li>{'아래 버튼을 누르고, 포트 선택창에서 보드 포트를 골라요.'}</li>
-                        <li>{'업로드가 끝날 때까지 케이블을 뽑지 않아요.'}</li>
-                        <li>{'완료되면 "장치 추가" 버튼으로 보드를 연결해요.'}</li>
-                    </ol>
+                    {board === 'microbit' ? (
+                        <ol className={styles.firmwareSteps}>
+                            <li>{'마이크로비트를 USB 케이블로 PC에 연결해요. MICROBIT 드라이브가 나타나요.'}</li>
+                            <li>{'아래 버튼으로 main.py 파일을 내려받아요.'}</li>
+                            <li>{'내려받은 main.py를 MICROBIT 드라이브에 복사해요. 보드가 자동으로 재시작돼요.'}</li>
+                            <li>{'"장치 추가" 버튼으로 마이크로비트 포트를 골라 연결해요.'}</li>
+                        </ol>
+                    ) : (
+                        <ol className={styles.firmwareSteps}>
+                            <li>{'보드를 USB 케이블로 PC에 연결해요.'}</li>
+                            <li>{'아래 버튼을 누르고, 포트 선택창에서 보드 포트를 골라요.'}</li>
+                            <li>{'업로드가 끝날 때까지 케이블을 뽑지 않아요.'}</li>
+                            <li>{'완료되면 "장치 추가" 버튼으로 보드를 연결해요.'}</li>
+                        </ol>
+                    )}
                     {board === 'esp32s3' && (
                         <p className={styles.hintText}>
                             {'ESP32-S3 보드에 따라 BOOT 버튼을 누른 채로 업로드를 시작해야 할 수 있어요. ' +
@@ -175,10 +210,12 @@ const FirmwarePanel = () => {
                     <div className={styles.serialRow}>
                         <button
                             className={styles.serialSendButton}
-                            onClick={handleFlash}
+                            onClick={board === 'microbit' ? handleDownloadMicrobit : handleFlash}
                             disabled={flashing}
                         >
-                            {flashing ? '업로드 중…' : '펌웨어 업로드 시작'}
+                            {board === 'microbit' ?
+                                '마이크로비트 펌웨어 파일 내려받기' :
+                                (flashing ? '업로드 중…' : '펌웨어 업로드 시작')}
                         </button>
                         {status !== 'idle' && (
                             <span className={styles.firmwareProgressLabel}>{`${progress}%`}</span>

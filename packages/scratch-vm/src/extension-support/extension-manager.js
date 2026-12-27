@@ -27,6 +27,9 @@ const builtinExtensions = {
     faceSensing: () => require('../extensions/scratch3_face_sensing'),
     sejongArduino: () => require('../extensions/sejonglab_arduino'),
     sejongEsp32S3: () => require('../extensions/sejonglab_esp32s3'),
+    sejongMicrobit: () => require('../extensions/sejonglab_microbit'),
+    sejongHuskyLens: () => require('../extensions/sejonglab_huskylens'),
+    sejongJson: () => require('../extensions/sejonglab_json'),
     // Legacy ID from the first SejongLab board extension; same blocks.
     sejongEsp32: () => require('../extensions/sejonglab_arduino')
 };

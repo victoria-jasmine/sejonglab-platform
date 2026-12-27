@@ -3,6 +3,8 @@ import PropTypes from 'prop-types';
 
 import {getSerialBus} from './serial-bus.js';
 import {generateSketch} from './block-codegen.js';
+import {generateProgram} from './block-program.js';
+import {generateMicrobitPython} from './block-microbit-python.js';
 import styles from './sejong-serial.css';
 
 const downloadText = (filename, text) => {
@@ -50,6 +52,76 @@ const UploadPanel = ({vm}) => {
     }, [sketch]);
     const handleEdit = useCallback(event => setSketch(event.target.value), []);
 
+    const [downloading, setDownloading] = useState(false);
+    const handleDownloadToDevice = useCallback(async () => {
+        // micro:bit V2: convert blocks to MicroPython and download main.py
+        // for copying to the MICROBIT drive (no WebUSB flashing).
+        const microbit = generateMicrobitPython(vm);
+        if (microbit) {
+            downloadText('main.py', microbit.code);
+            const unsupportedText = microbit.unsupported.length ?
+                ` 미지원 블록은 주석으로 표시됐어요: ${microbit.unsupported.join(', ')}` : '';
+            setStatus('마이크로비트 V2 프로그램 main.py를 내려받았어요. ' +
+                '마이크로비트를 USB로 연결하면 나타나는 MICROBIT 드라이브에 복사하면 ' +
+                `전원을 켤 때 자동으로 실행돼요.${unsupportedText}`);
+            return;
+        }
+        const {lines, unsupported} = generateProgram(vm);
+        if (!lines.length) {
+            setStatus('다운로드할 블록이 없어요. 시작 블록 아래에 장치 블록을 배치해 주세요.');
+            return;
+        }
+        if (!bus.isConnected()) {
+            setStatus('장치가 연결되지 않았어요. 먼저 "장치 추가"로 보드를 연결해 주세요.');
+            return;
+        }
+        const totalBytes = lines.join('\n').length;
+        setDownloading(true);
+        try {
+            const startIndex = bus.lines.length;
+            await bus.send(`PROG_BEGIN:${lines.length}:${totalBytes}`, {force: true});
+            for (let i = 0; i < lines.length; i++) {
+                // Sequential sends keep the board receive buffer from overflowing.
+                await bus.send(`PROG_LINE:${i}:${lines[i]}`, {force: true});
+                setStatus(`장치에 다운로드 중… ${Math.round(((i + 1) / lines.length) * 100)}%`);
+            }
+            await bus.send('PROG_END', {force: true});
+            const saved = await new Promise(resolve => {
+                const deadline = Date.now() + 4000;
+                const check = () => {
+                    const found = bus.lines.slice(startIndex)
+                        .some(line => line.startsWith('SENSOR:PROG_SAVED:'));
+                    if (found || Date.now() > deadline) {
+                        resolve(found);
+                    } else {
+                        setTimeout(check, 100);
+                    }
+                };
+                check();
+            });
+            const unsupportedText = unsupported.length ?
+                ` 미지원 블록은 제외됐어요: ${unsupported.join(', ')}` : '';
+            const sizeText = totalBytes > 400 ?
+                ' 우노는 저장 공간이 약 400바이트라 프로그램이 잘릴 수 있어요.' : '';
+            setStatus(saved ?
+                `다운로드 완료! 전원을 켜면 저장된 프로그램이 자동으로 실행돼요.${unsupportedText}${sizeText}` :
+                `전송은 끝났지만 장치 확인 응답이 없어요. 펌웨어를 최신으로 올렸는지 확인해 주세요.${unsupportedText}`);
+        } catch (error) {
+            setStatus(`다운로드에 실패했어요: ${(error && error.message) || error}`);
+        } finally {
+            setDownloading(false);
+        }
+    }, [bus, vm]);
+
+    const handleStopProgram = useCallback(async () => {
+        await bus.send('PROG_STOP', {force: true});
+        setStatus('저장 프로그램 실행을 중단했어요.');
+    }, [bus]);
+    const handleClearProgram = useCallback(async () => {
+        await bus.send('PROG_CLEAR', {force: true});
+        setStatus('저장된 프로그램을 삭제했어요.');
+    }, [bus]);
+
     if (!visible) return null;
 
     return (
@@ -65,8 +137,29 @@ const UploadPanel = ({vm}) => {
             </div>
             <div className={styles.hintText}>
                 {'업로드 모드에서는 블록을 실행해도 보드로 실시간 전송되지 않아요. ' +
-                    '아래 스케치를 .ino로 내려받아 Arduino IDE에서 업로드하면 보드가 단독으로 실행합니다. ' +
-                    '미지원 블록은 주석으로 표시됩니다.'}
+                    '"장치에 다운로드"를 누르면 블록 프로그램이 보드에 저장돼 전원을 켤 때 자동으로 실행됩니다. ' +
+                    '아래 스케치를 .ino로 내려받아 Arduino IDE에서 업로드하는 방법도 그대로 쓸 수 있어요.'}
+            </div>
+            <div className={styles.serialRow}>
+                <button
+                    className={styles.serialSendButton}
+                    onClick={handleDownloadToDevice}
+                    disabled={downloading}
+                >
+                    {downloading ? '다운로드 중…' : '장치에 다운로드'}
+                </button>
+                <button
+                    className={styles.serialClearButton}
+                    onClick={handleStopProgram}
+                >
+                    {'프로그램 중단'}
+                </button>
+                <button
+                    className={styles.serialClearButton}
+                    onClick={handleClearProgram}
+                >
+                    {'저장 프로그램 삭제'}
+                </button>
             </div>
             <textarea
                 className={styles.codeEditor}

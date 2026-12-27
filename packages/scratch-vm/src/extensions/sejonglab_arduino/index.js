@@ -52,6 +52,8 @@ class SejongLabArduinoBlocks {
             color1: '#8E44AD',
             color2: '#7D3C98',
             color3: '#6C3483',
+            subcategoryPrefix: '아두이노',
+            subcategories: ['연결', '기본', 'LCD', '센서', '블루투스', '출력', '네오픽셀', 'MP3', '모터·서보', '도트매트릭스'],
             blocks: [
                 {
                     opcode: 'connect',

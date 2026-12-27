@@ -900,6 +900,10 @@ class Runtime extends EventEmitter {
         categoryInfo.customFieldTypes = {};
         categoryInfo.menus = [];
         categoryInfo.menuInfo = {};
+        // SejongLab: optional subcategory labels, one per '---' separated
+        // block group, so long device palettes split into menu sub-items.
+        categoryInfo.subcategories = extensionInfo.subcategories || null;
+        categoryInfo.subcategoryPrefix = extensionInfo.subcategoryPrefix || null;
 
         for (const menuName in extensionInfo.menus) {
             if (Object.prototype.hasOwnProperty.call(extensionInfo.menus, menuName)) {
@@ -1396,7 +1400,7 @@ class Runtime extends EventEmitter {
      * @property {string} xml - the XML text for this category, starting with `<category>` and ending with `</category>`
      */
     getBlocksXML (target) {
-        return this._blockInfo.map(categoryInfo => {
+        return this._blockInfo.flatMap(categoryInfo => {
             const {name, color1, color2} = categoryInfo;
             // Filter out blocks that aren't supposed to be shown on this target, as determined by the block info's
             // `hideFromPalette` and `filter` properties.
@@ -1431,11 +1435,45 @@ class Runtime extends EventEmitter {
                 statusButtonXML = 'showStatusButton="true"';
             }
 
-            return {
+            const makeCategory = (categoryName, itemId, blocksXML) => ({
                 id: categoryInfo.id,
-                xml: `<category name="${name}" toolboxitemid="${categoryInfo.id}" ${statusButtonXML} ${colorXML} ${
-                    menuIconXML}>${paletteBlocks.map(block => block.xml).join('')}</category>`
-            };
+                xml: `<category name="${categoryName}" toolboxitemid="${itemId}" ${statusButtonXML} ${colorXML} ${
+                    menuIconXML}>${blocksXML}</category>`
+            });
+
+            // SejongLab subcategories: split the palette at '---' separators
+            // into one toolbox category per group. The first group keeps the
+            // extension name; later groups are named "<prefix>·<group>" so
+            // category names stay unique (selection/scroll restore is by
+            // name). Clicking a sub-item scrolls the flyout to that group.
+            const subcategories = categoryInfo.subcategories;
+            if (Array.isArray(subcategories) && subcategories.length > 1) {
+                const groups = [[]];
+                for (const block of paletteBlocks) {
+                    if (block.info === '---') {
+                        groups.push([]);
+                    } else {
+                        groups[groups.length - 1].push(block);
+                    }
+                }
+                if (groups.length === subcategories.length) {
+                    const prefix = categoryInfo.subcategoryPrefix || name;
+                    return groups.map((group, index) => {
+                        const label = subcategories[index];
+                        const categoryName = index === 0 ? name : `${prefix}·${label}`;
+                        const itemId = index === 0 ?
+                            categoryInfo.id :
+                            `${categoryInfo.id}-${index}`;
+                        const labelXML = `<label text="${label}"></label>`;
+                        return makeCategory(
+                            categoryName, itemId,
+                            labelXML + group.map(block => block.xml).join(''));
+                    });
+                }
+            }
+
+            return [makeCategory(
+                name, categoryInfo.id, paletteBlocks.map(block => block.xml).join(''))];
         });
     }
 

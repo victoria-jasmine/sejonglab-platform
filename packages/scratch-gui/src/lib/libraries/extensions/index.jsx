@@ -69,6 +69,30 @@ export default [
         featured: true
     },
     {
+        name: '세종랩 마이크로비트 V2',
+        extensionId: 'sejongMicrobit',
+        iconURL: microbitIconURL,
+        insetIconURL: microbitInsetIconURL,
+        description: '마이크로비트 V2를 USB 웹시리얼로 연결해 매트릭스·내장 스피커·마이크·로고 터치·무선 통신 블록을 사용해요.',
+        featured: true
+    },
+    {
+        name: '세종랩 허스키렌즈',
+        extensionId: 'sejongHuskyLens',
+        iconURL: sejongEsp32IconURL,
+        insetIconURL: sejongEsp32InsetIconURL,
+        description: '아두이노·ESP32 보드에 연결한 허스키렌즈 AI 카메라를 블록으로 제어해요.',
+        featured: true
+    },
+    {
+        name: '세종랩 JSON',
+        extensionId: 'sejongJson',
+        iconURL: sejongEsp32IconURL,
+        insetIconURL: sejongEsp32InsetIconURL,
+        description: 'JSON 텍스트에서 문자열·숫자·길이를 읽어 오는 블록이에요.',
+        featured: true
+    },
+    {
         name: (
             <FormattedMessage
                 defaultMessage="Music"
