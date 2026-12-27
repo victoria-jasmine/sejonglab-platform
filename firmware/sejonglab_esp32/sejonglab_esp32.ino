@@ -17,6 +17,10 @@
 //     전원 인가 후 약 0.5초 교정 시간에는 패드를 만지지 마세요.
 //   컬러 센서(TCS34725): I2C SCL=GPIO16, SDA=GPIO17, gain 1x, 240ms
 //   블루투스(BLE): Nordic UART 서비스 주변장치, 이름은 블록에서 지정
+//   범용 핀: 모드 설정(입력/출력/풀업·풀다운 입력), 디지털 읽기/출력,
+//     아날로그 읽기(0~4095), PWM 출력(0~255). GPIO34/35/36/39는 입력
+//     전용이라 출력·PWM·내부 풀업/풀다운이 안 됩니다(출력 명령은
+//     UNSUPPORTED 응답, 풀업/풀다운 입력은 일반 입력으로 동작).
 //
 // 다운로드 모드: 블록으로 만든 프로그램을 Preferences에 저장해 전원을
 // 켜면 자동 실행합니다. 실행 중에도 실시간 명령을 받으며, PROG_STOP으로
@@ -404,6 +408,14 @@ void progStop() {
 
 // 센서식 평가. 플랫폼 block-program.js의 sensorExpr와 짝을 이룹니다.
 float progEvalSensor(const String &expr) {
+  if (expr.startsWith("E32_DREAD:")) {
+    return digitalRead(expr.substring(10).toInt()) == HIGH ? 1 : 0;
+  }
+  if (expr.startsWith("E32_AREAD:")) {
+    int pin = expr.substring(10).toInt();
+    analogSetPinAttenuation(pin, ADC_11db);
+    return analogRead(pin);
+  }
   if (expr.startsWith("E32_CDS:")) {
     int pin = expr.substring(8).toInt();
     analogSetPinAttenuation(pin, ADC_11db);
@@ -590,12 +602,59 @@ bool handleProgramCommand(const String &line) {
   return false;
 }
 
+bool pinInputOnly(int pin) {
+  return pin >= 34 && pin <= 39;
+}
+
 void handleLine(String line) {
   line.trim();
   if (line.length() == 0) return;
   if (handleProgramCommand(line)) return;
 
-  if (line.startsWith("E32_NEO_INIT:")) {
+  if (line.startsWith("E32_PIN_MODE:")) {
+    int pin = fieldInt(line, 0);
+    String mode = fieldText(line, 1);
+    if (mode == "OUTPUT" && pinInputOnly(pin)) {
+      Serial.println(F("UNSUPPORTED:E32_PIN_MODE"));
+    } else if (mode == "OUTPUT") {
+      pinMode(pin, OUTPUT);
+      Serial.println(F("OK:E32_PIN_MODE"));
+    } else if (mode == "INPUT_PULLUP" && !pinInputOnly(pin)) {
+      pinMode(pin, INPUT_PULLUP);
+      Serial.println(F("OK:E32_PIN_MODE"));
+    } else if (mode == "INPUT_PULLDOWN" && !pinInputOnly(pin)) {
+      pinMode(pin, INPUT_PULLDOWN);
+      Serial.println(F("OK:E32_PIN_MODE"));
+    } else {
+      // 입력 전용 핀의 풀업/풀다운 요청은 일반 입력으로 동작합니다.
+      pinMode(pin, INPUT);
+      Serial.println(F("OK:E32_PIN_MODE"));
+    }
+  } else if (line.startsWith("E32_DREAD:")) {
+    int pin = fieldInt(line, 0);
+    replySensor("E32_DREAD_" + String(pin), digitalRead(pin) == HIGH ? 1 : 0);
+  } else if (line.startsWith("E32_DWRITE:")) {
+    int pin = fieldInt(line, 0);
+    if (pinInputOnly(pin)) {
+      Serial.println(F("UNSUPPORTED:E32_DWRITE"));
+    } else {
+      pinMode(pin, OUTPUT);
+      digitalWrite(pin, fieldInt(line, 1) ? HIGH : LOW);
+      Serial.println(F("OK:E32_DWRITE"));
+    }
+  } else if (line.startsWith("E32_AREAD:")) {
+    int pin = fieldInt(line, 0);
+    analogSetPinAttenuation(pin, ADC_11db);
+    replySensor("E32_AREAD_" + String(pin), analogRead(pin));
+  } else if (line.startsWith("E32_PWM:")) {
+    int pin = fieldInt(line, 0);
+    if (pinInputOnly(pin)) {
+      Serial.println(F("UNSUPPORTED:E32_PWM"));
+    } else {
+      analogWrite(pin, constrain(fieldInt(line, 1), 0, 255));
+      Serial.println(F("OK:E32_PWM"));
+    }
+  } else if (line.startsWith("E32_NEO_INIT:")) {
     neoInit(fieldInt(line, 0), constrain(fieldInt(line, 1), 1, 300));
     Serial.println(F("OK:E32_NEO_INIT"));
   } else if (line.startsWith("E32_NEO_SET_RGB:")) {

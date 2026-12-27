@@ -18,7 +18,10 @@
     LED, 토양수분, 조도, 버튼, 네오픽셀, MP3(DFPlayer),
     서보모터 1~4, 모터 M1/M2(L298N), 도트매트릭스(MAX7219)
   - 모든 세트 블록에서 핀 번호를 메뉴로 선택할 수 있습니다.
-- **세종랩 ESP32** 확장 블록 29개 (`packages/scratch-vm/src/extensions/sejonglab_esp32`)
+- **세종랩 ESP32** 확장 블록 34개 (`packages/scratch-vm/src/extensions/sejonglab_esp32`)
+  - 범용 핀: 모드 설정(입력/출력/풀업·풀다운 입력), 디지털 읽기/출력,
+    아날로그 읽기(0~4095), PWM 출력(0~255). GPIO34/35/36/39는 입력
+    전용이라 메뉴에 표시되며 출력·PWM·내부 풀업/풀다운이 안 됩니다.
   - 기본 ESP32 보드 수업 예제 기준: 네오픽셀(GPIO14, 12개), 조도 CDS(ADC GPIO4),
     온습도 DHT11(GPIO27), OLED SSD1306(SDA22/SCL21), 터치(GPIO33/32/35/34),
     컬러 TCS34725(SCL16/SDA17), 블루투스 BLE. 핀은 예제 기본값 + 메뉴 선택 가능.

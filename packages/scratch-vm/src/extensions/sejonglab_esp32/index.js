@@ -116,12 +116,31 @@ class SejongLabEsp32Blocks {
             color2: '#0B9E74',
             color3: '#087F5B',
             subcategoryPrefix: 'ESP32',
-            subcategories: ['연결', '네오픽셀', '조도 센서', '온습도 센서', 'OLED', '터치 센서', '컬러 센서', '블루투스'],
+            subcategories: ['연결', '핀', '네오픽셀', '조도 센서', '온습도 센서', 'OLED', '터치 센서', '컬러 센서', '블루투스'],
             blocks: [
                 cmd('connect', 'ESP32 연결하기'),
                 cmd('disconnect', 'ESP32 연결 끊기'),
                 bool('isConnected', 'ESP32 연결됨?'),
                 hat('whenStart', 'ESP32 시작 시 (깃발 클릭)'),
+                '---',
+                cmd('pinMode', '[PIN]번 핀 모드를 [MODE]로 설정', {
+                    PIN: {type: ArgumentType.STRING, menu: 'gpioPins', defaultValue: '2'},
+                    MODE: menuArg('pinModes', 'OUTPUT')
+                }),
+                rep('digitalRead', '[PIN]번 핀 디지털 읽기', {
+                    PIN: {type: ArgumentType.STRING, menu: 'gpioPins', defaultValue: '34'}
+                }),
+                cmd('digitalWrite', '[PIN]번 핀 디지털 출력 [LEVEL]', {
+                    PIN: {type: ArgumentType.STRING, menu: 'gpioPins', defaultValue: '2'},
+                    LEVEL: menuArg('pinLevels', '1')
+                }),
+                rep('analogRead', '[PIN]번 핀 아날로그 읽기 (0~4095)', {
+                    PIN: {type: ArgumentType.STRING, menu: 'gpioPins', defaultValue: '34'}
+                }),
+                cmd('pwmWrite', '[PIN]번 핀 PWM 출력 [VALUE] (0~255)', {
+                    PIN: {type: ArgumentType.STRING, menu: 'gpioPins', defaultValue: '2'},
+                    VALUE: numArg(128)
+                }),
                 '---',
                 cmd('neoInit', '네오픽셀 [PIN]번 핀 LED [COUNT]개 사용하기', {
                     PIN: pinArg(14),
@@ -189,6 +208,33 @@ class SejongLabEsp32Blocks {
                 cmd('bleSend', '블루투스로 [TEXT] 보내기', {TEXT: strArg('hello')})
             ],
             menus: {
+                gpioPins: {
+                    acceptReporters: false,
+                    // GPIO34/35/36/39 are input-only (no output, PWM or
+                    // internal pull-up/pull-down) on the classic ESP32.
+                    items: [2, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22,
+                        23, 25, 26, 27, 32, 33, 34, 35, 36, 39]
+                        .map(pin => ({
+                            text: pin >= 34 ? `${pin} (입력 전용)` : String(pin),
+                            value: String(pin)
+                        }))
+                },
+                pinModes: {
+                    acceptReporters: false,
+                    items: [
+                        {text: '입력', value: 'INPUT'},
+                        {text: '출력', value: 'OUTPUT'},
+                        {text: '풀업 입력', value: 'INPUT_PULLUP'},
+                        {text: '풀다운 입력', value: 'INPUT_PULLDOWN'}
+                    ]
+                },
+                pinLevels: {
+                    acceptReporters: false,
+                    items: [
+                        {text: '켜기 (HIGH)', value: '1'},
+                        {text: '끄기 (LOW)', value: '0'}
+                    ]
+                },
                 pins: {
                     acceptReporters: false,
                     items: [4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23,
@@ -226,6 +272,31 @@ class SejongLabEsp32Blocks {
 
     whenStart () {
         return this._started;
+    }
+
+    pinMode (args) {
+        return this.bus.send(
+            `E32_PIN_MODE:${Cast.toString(args.PIN)}:${Cast.toString(args.MODE)}`);
+    }
+
+    digitalRead (args) {
+        const pin = Cast.toString(args.PIN);
+        return this.bus.request(`E32_DREAD_${pin}`, `E32_DREAD:${pin}`, 1000);
+    }
+
+    digitalWrite (args) {
+        return this.bus.send(
+            `E32_DWRITE:${Cast.toString(args.PIN)}:${Cast.toString(args.LEVEL) === '0' ? 0 : 1}`);
+    }
+
+    analogRead (args) {
+        const pin = Cast.toString(args.PIN);
+        return this.bus.request(`E32_AREAD_${pin}`, `E32_AREAD:${pin}`, 1000);
+    }
+
+    pwmWrite (args) {
+        return this.bus.send(
+            `E32_PWM:${Cast.toString(args.PIN)}:${clamp(args.VALUE, 0, 255)}`);
     }
 
     neoInit (args) {

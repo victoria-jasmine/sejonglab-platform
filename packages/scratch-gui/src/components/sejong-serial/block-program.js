@@ -82,6 +82,10 @@ const sensorExpr = (blocks, block) => {
         return 'ESP32_MILLIS';
     case 'sejongEsp32S3_ledBrightnessRead':
         return 'ESP32_LED_BRIGHT';
+    case 'sejongEsp32Basic_digitalRead':
+        return `E32_DREAD:${clamp(Number(menu(blocks, block, 'PIN', '34')), 0, 39)}`;
+    case 'sejongEsp32Basic_analogRead':
+        return `E32_AREAD:${clamp(Number(menu(blocks, block, 'PIN', '34')), 0, 39)}`;
     case 'sejongEsp32Basic_cdsRead':
         return `E32_CDS:${clamp(Number(menu(blocks, block, 'PIN', '4')), 0, 39)}`;
     case 'sejongEsp32Basic_dhtTemp':
@@ -225,6 +229,12 @@ const deviceCommand = (blocks, block) => {
     case 'sejongEsp32S3_faceLearn': return 'ESP32_FACE_LEARN';
     case 'sejongEsp32S3_ttsSpeak': return `ESP32_TTS:${s('TEXT', '안녕')}`;
     // ESP32 (basic board sensors)
+    case 'sejongEsp32Basic_pinMode':
+        return `E32_PIN_MODE:${m('PIN', '2')}:${m('MODE', 'OUTPUT')}`;
+    case 'sejongEsp32Basic_digitalWrite':
+        return `E32_DWRITE:${m('PIN', '2')}:${m('LEVEL', '1') === '0' ? 0 : 1}`;
+    case 'sejongEsp32Basic_pwmWrite':
+        return `E32_PWM:${m('PIN', '2')}:${clamp(n('VALUE', 128), 0, 255)}`;
     case 'sejongEsp32Basic_neoInit':
         return `E32_NEO_INIT:${m('PIN', '14')}:${clamp(n('COUNT', 12), 1, 300)}`;
     case 'sejongEsp32Basic_neoSet':
