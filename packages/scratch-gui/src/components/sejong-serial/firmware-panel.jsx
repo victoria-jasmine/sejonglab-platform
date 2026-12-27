@@ -48,9 +48,11 @@ const FirmwarePanel = () => {
     const flashEsp32 = useCallback(async (port, variant) => {
         const firmwareModule = variant === 'k10' ?
             await import('./firmware/k10-firmware.js') :
-            (variant === 'esp32s3cam' ?
-                await import('./firmware/esp32s3cam-firmware.js') :
-                await import('./firmware/esp32s3-firmware.js'));
+            (variant === 'xiao-sense' ?
+                await import('./firmware/xiao-sense-firmware.js') :
+                (variant === 'esp32s3cam' ?
+                    await import('./firmware/esp32s3cam-firmware.js') :
+                    await import('./firmware/esp32s3-firmware.js')));
         const firmware = firmwareModule.default || firmwareModule;
         const fileArray = firmware.images.map(image => ({
             data: base64ToBytes(image.data),
@@ -91,7 +93,8 @@ const FirmwarePanel = () => {
             } else {
                 const {chip, resetOk} = await flashEsp32(port, board);
                 const boardName = board === 'k10' ? 'UNIHIKER K10' :
-                    (board === 'esp32s3cam' ? 'ESP32-S3 카메라 보드' : 'ESP32-S3');
+                    (board === 'xiao-sense' ? 'XIAO ESP32S3 Sense' :
+                        (board === 'esp32s3cam' ? 'ESP32-S3 카메라 보드' : 'ESP32-S3'));
                 const resetHint = resetOk ? '' :
                     ' 보드가 자동으로 다시 시작되지 않으면 리셋(EN) 버튼을 누르거나 USB를 뽑았다 다시 꽂아 주세요.';
                 setMessage(`${boardName} 펌웨어 업로드 완료! (${chip})${resetHint} 이제 "장치 추가"로 연결해 보세요.`);
@@ -120,6 +123,7 @@ const FirmwarePanel = () => {
     const handleSelectEsp32 = useCallback(() => setBoard('esp32s3'), []);
     const handleSelectK10 = useCallback(() => setBoard('k10'), []);
     const handleSelectEsp32Cam = useCallback(() => setBoard('esp32s3cam'), []);
+    const handleSelectXiaoSense = useCallback(() => setBoard('xiao-sense'), []);
     const handleSelectMicrobit = useCallback(() => setBoard('microbit'), []);
 
     const handleDownloadMicrobit = useCallback(async () => {
@@ -208,6 +212,16 @@ const FirmwarePanel = () => {
                             <input
                                 type="radio"
                                 name="sejong-firmware-board"
+                                checked={board === 'xiao-sense'}
+                                onChange={handleSelectXiaoSense}
+                                disabled={flashing}
+                            />
+                            {'XIAO ESP32S3 Sense (카메라)'}
+                        </label>
+                        <label className={styles.checkLabel}>
+                            <input
+                                type="radio"
+                                name="sejong-firmware-board"
                                 checked={board === 'microbit'}
                                 onChange={handleSelectMicrobit}
                                 disabled={flashing}
@@ -230,10 +244,12 @@ const FirmwarePanel = () => {
                             <li>{'완료되면 "장치 추가" 버튼으로 보드를 연결해요.'}</li>
                         </ol>
                     )}
-                    {(board === 'esp32s3' || board === 'k10' || board === 'esp32s3cam') && (
+                    {(board === 'esp32s3' || board === 'k10' || board === 'esp32s3cam' ||
+                        board === 'xiao-sense') && (
                         <p className={styles.hintText}>
                             {'블록 확장은 "세종랩 ESP32-S3" 하나로 공용하고, 펌웨어만 보드별로 골라 올립니다. ' +
-                                'UNIHIKER K10은 화면·센서·스피커가 동작하는 전용 펌웨어를, ' +
+                                '일반 ESP32-S3는 그대로 두고, UNIHIKER K10은 화면·센서·스피커가 동작하는 전용 펌웨어를, ' +
+                                'XIAO ESP32S3 Sense는 카메라·마이크 소리 레벨·내장 LED가 동작하는 전용 펌웨어를, ' +
                                 '카메라 보드는 대표 핀맵(ESP32-S3-CAM 계열) 펌웨어를 사용해요. ' +
                                 '카메라 핀이 다른 보드는 동작하지 않을 수 있습니다. ' +
                                 '보드에 따라 BOOT 버튼을 누른 채로 업로드를 시작해야 할 수 있어요.'}

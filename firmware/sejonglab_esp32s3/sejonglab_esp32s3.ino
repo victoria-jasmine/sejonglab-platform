@@ -1,7 +1,11 @@
-// 세종랩 ESP32-S3 펌웨어 (일반 ESP32-S3-WROOM-1 개발보드 / UNIHIKER K10)
-// K10 빌드는 firmware/sejonglab_k10/sejonglab_k10.ino 가 SEJONG_K10을 정의하고
-// 이 파일을 포함합니다. K10에서는 화면·RGB LED·버튼·온습도/조도/가속도 센서·
-// 스피커 음표/음악이 실제로 동작합니다. 카메라/AI/음성/TF카드는 UNSUPPORTED 응답.
+// 세종랩 ESP32-S3 펌웨어 (일반 ESP32-S3-WROOM-1 개발보드 / UNIHIKER K10 /
+// ESP32-S3 카메라 보드 / XIAO ESP32S3 Sense)
+// 보드별 빌드는 firmware/ 아래 각 스케치가 SEJONG_K10, SEJONG_S3CAM,
+// SEJONG_XIAO_SENSE 중 하나를 정의하고 이 파일을 포함합니다.
+// K10에서는 화면·RGB LED·버튼·온습도/조도/가속도 센서·스피커 음표/음악이,
+// 카메라 보드와 XIAO Sense에서는 카메라 프레임 캡처가 실제로 동작합니다.
+// XIAO Sense에서는 PDM 마이크 소리 레벨과 내장 LED도 동작합니다.
+// AI 인식/음성/TF카드는 UNSUPPORTED 응답.
 // 세종랩 플랫폼 '세종랩 ESP32-S3' 확장과 시리얼 패널이 사용하는 프로토콜을 구현합니다.
 // 통신: USB 시리얼 115200 baud, 명령은 줄바꿈으로 종료.
 // 응답: SENSOR:<키>:<숫자> / VALUE:<키>:<문자열> / EVENT:<키>:<값> / UNSUPPORTED:<명령>
@@ -23,6 +27,11 @@
 //   AHT20 온습도 0x38, LTR303ALS 조도 0x29, SC7A20H 가속도 0x19
 //   스피커 I2S(NS4168): BCLK=0 LRCLK=38 DOUT=45 MCLK=3, 마이크 DIN=39
 //   카메라 GC2145(DVP), TF카드 슬롯은 아직 미지원(UNSUPPORTED)
+// XIAO ESP32S3 Sense 빌드(SEJONG_XIAO_SENSE) 핀맵(Seeed 공식 위키 기준):
+//   카메라 OV2640: XCLK=10 SIOD=40 SIOC=39 VSYNC=38 HREF=47 PCLK=13
+//   Y2~Y9=15,17,18,16,14,12,11,48, PWDN/RESET 없음
+//   PDM 마이크: CLK=42 DATA=41 / 내장 LED GPIO21(액티브 로우, SD CS와 공유)
+//   microSD: CS=21 SCK=7 MISO=8 MOSI=9 (TF 저장 아직 미지원)
 // 설치: Arduino IDE > 스케치 > 라이브러리 포함하기 > 라이브러리 관리에서 검색 후 설치.
 // 보드 설정: ESP32S3 Dev Module, USB CDC On Boot: Enabled.
 
@@ -52,20 +61,24 @@
 #endif
 
 const int BUTTON_A_PIN = 0;   // BOOT 버튼 (K10 버튼 A/B는 XL9535 경유)
-const int BUTTON_B_PIN = 14;
+const int BUTTON_B_PIN = 14;  // XIAO Sense에서는 카메라 Y6과 겹쳐 사용하지 않음
 #ifdef SEJONG_K10
 const int LED_PIN = 46;       // K10 WS2812 RGB LED x3
+const int LED_COUNT = 3;
+#elif defined(SEJONG_XIAO_SENSE)
+const int LED_PIN = 21;       // XIAO 내장 LED(단색, 액티브 로우)
+const int LED_COUNT = 1;
 #else
 const int LED_PIN = 48;       // 많은 S3 개발보드의 내장 RGB LED
-#endif
 const int LED_COUNT = 3;
+#endif
 int ledBrightness = 9;
-uint32_t ledColors[LED_COUNT] = {0, 0, 0};
+uint32_t ledColors[LED_COUNT] = {};
 bool lastButtonA = false, lastButtonB = false;
 HardwareSerial serial1Port(1);
 String serial1Buffer = "";
 
-#ifdef SEJONG_HAS_NEOPIXEL
+#if defined(SEJONG_HAS_NEOPIXEL) && !defined(SEJONG_XIAO_SENSE)
 Adafruit_NeoPixel ledStrip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
 #endif
 
@@ -110,7 +123,12 @@ uint32_t parseColor(const String &text) {
 }
 
 void showLeds() {
-#ifdef SEJONG_HAS_NEOPIXEL
+#ifdef SEJONG_XIAO_SENSE
+  // 단색 LED라 색상 값은 켜짐/꺼짐으로만 반영됩니다. 밝기 0이면 꺼집니다.
+  // GPIO21은 microSD CS와 공유되므로 TF 카드 사용 중에는 LED가 함께 반응합니다.
+  pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, (ledColors[0] != 0 && ledBrightness > 0) ? LOW : HIGH);
+#elif defined(SEJONG_HAS_NEOPIXEL)
   ledStrip.setBrightness(map(ledBrightness, 0, 9, 0, 255));
   for (int i = 0; i < LED_COUNT; i++) ledStrip.setPixelColor(i, ledColors[i]);
   ledStrip.show();
@@ -459,11 +477,15 @@ bool handleK10Audio(const String &line) {
 }
 #endif
 
-#ifdef SEJONG_S3CAM
-// ---- ESP32-S3 카메라 보드 (대표 핀맵: ESP32-S3-CAM/EYE 계열) ----
+#if defined(SEJONG_S3CAM) || defined(SEJONG_XIAO_SENSE)
+// ---- ESP32-S3 카메라 보드 / XIAO ESP32S3 Sense ----
 // 카메라 핀은 보드마다 다릅니다. 다른 보드는 아래 핀을 바꿔 다시 컴파일하세요.
-//   XCLK=15 SIOD=4 SIOC=5 VSYNC=6 HREF=7 PCLK=13
-//   Y2=11 Y3=9 Y4=8 Y5=10 Y6=12 Y7=18 Y8=17 Y9=16, PWDN/RESET 없음
+//   카메라 보드(대표 핀맵 ESP32-S3-CAM/EYE 계열):
+//     XCLK=15 SIOD=4 SIOC=5 VSYNC=6 HREF=7 PCLK=13
+//     Y2=11 Y3=9 Y4=8 Y5=10 Y6=12 Y7=18 Y8=17 Y9=16, PWDN/RESET 없음
+//   XIAO ESP32S3 Sense(Seeed 공식 위키):
+//     XCLK=10 SIOD=40 SIOC=39 VSYNC=38 HREF=47 PCLK=13
+//     Y2=15 Y3=17 Y4=18 Y5=16 Y6=14 Y7=12 Y8=11 Y9=48, PWDN/RESET 없음
 // 카메라 화면 표시/사진 저장은 프레임 캡처 확인까지만 동작하고,
 // 얼굴/QR 등 AI 인식은 UNSUPPORTED로 응답합니다.
 #include <esp_camera.h>
@@ -474,11 +496,19 @@ bool s3camInit() {
   camera_config_t config = {};
   config.ledc_channel = LEDC_CHANNEL_0;
   config.ledc_timer = LEDC_TIMER_0;
+#ifdef SEJONG_XIAO_SENSE
+  config.pin_d0 = 15; config.pin_d1 = 17; config.pin_d2 = 18; config.pin_d3 = 16;
+  config.pin_d4 = 14; config.pin_d5 = 12; config.pin_d6 = 11; config.pin_d7 = 48;
+  config.pin_xclk = 10; config.pin_pclk = 13;
+  config.pin_vsync = 38; config.pin_href = 47;
+  config.pin_sccb_sda = 40; config.pin_sccb_scl = 39;
+#else
   config.pin_d0 = 11; config.pin_d1 = 9; config.pin_d2 = 8; config.pin_d3 = 10;
   config.pin_d4 = 12; config.pin_d5 = 18; config.pin_d6 = 17; config.pin_d7 = 16;
   config.pin_xclk = 15; config.pin_pclk = 13;
   config.pin_vsync = 6; config.pin_href = 7;
   config.pin_sccb_sda = 4; config.pin_sccb_scl = 5;
+#endif
   config.pin_pwdn = -1; config.pin_reset = -1;
   config.xclk_freq_hz = 20000000;
   config.pixel_format = PIXFORMAT_JPEG;
@@ -503,6 +533,33 @@ bool handleS3Cam(const String &line) {
   Serial.print(F("SENSOR:ESP32_CAMERA:"));
   Serial.println(size);
   return true;
+}
+#endif
+
+#ifdef SEJONG_XIAO_SENSE
+// ---- XIAO ESP32S3 Sense PDM 마이크 (CLK=GPIO42, DATA=GPIO41) ----
+// 소리 레벨(0~100)만 읽습니다. 녹음/음성 인식은 아직 UNSUPPORTED입니다.
+#include <ESP_I2S.h>
+I2SClass xiaoMic;
+bool xiaoMicReady = false;
+
+int xiaoSoundLevel() {
+  if (!xiaoMicReady) {
+    xiaoMic.setPinsPdmRx(42, 41);
+    xiaoMicReady = xiaoMic.begin(I2S_MODE_PDM_RX, 16000, I2S_DATA_BIT_WIDTH_16BIT,
+                                  I2S_SLOT_MODE_MONO);
+    if (!xiaoMicReady) return 0;
+    delay(100); // PDM 마이크 안정화
+  }
+  int16_t samples[512];
+  size_t bytes = xiaoMic.readBytes((char *)samples, sizeof(samples));
+  int count = bytes / sizeof(int16_t);
+  if (count <= 0) return 0;
+  double sumSquares = 0;
+  for (int i = 0; i < count; i++) sumSquares += (double)samples[i] * samples[i];
+  double rms = sqrt(sumSquares / count);
+  double db = 20.0 * log10(rms + 1.0);
+  return constrain((int)((db - 30.0) * 2.0), 0, 100);
 }
 #endif
 
@@ -967,6 +1024,10 @@ float progEvalSensor(const String &expr) {
 #ifdef ARDUINO_ARCH_ESP32
 #ifdef SEJONG_K10
     return k10ButtonPressed(expr.substring(13)) ? 1 : 0;
+#elif defined(SEJONG_XIAO_SENSE)
+    if (expr.substring(13) == "B") return 0; // 버튼 B 없음
+    pinMode(BUTTON_A_PIN, INPUT_PULLUP);
+    return digitalRead(BUTTON_A_PIN) == LOW ? 1 : 0;
 #else
     int pin = expr.substring(13) == "B" ? BUTTON_B_PIN : BUTTON_A_PIN;
     pinMode(pin, INPUT_PULLUP);
@@ -997,6 +1058,13 @@ float progEvalSensor(const String &expr) {
 #else
   if (expr == "ESP32_LIGHT" || expr.startsWith("ESP32_ACCEL:")) return 0;
 #endif
+  if (expr == "ESP32_SOUND_LEVEL") {
+#ifdef SEJONG_XIAO_SENSE
+    return xiaoSoundLevel();
+#else
+    return 0;
+#endif
+  }
   if (expr == "ESP32_MILLIS") return millis();
   if (expr == "ESP32_LED_BRIGHT") {
 #ifdef ARDUINO_ARCH_ESP32
@@ -1270,6 +1338,9 @@ void handleLine(String line) {
     String btn = fieldText(line, 0);
 #ifdef SEJONG_K10
     bool pressed = k10ButtonPressed(btn);
+#elif defined(SEJONG_XIAO_SENSE)
+    pinMode(BUTTON_A_PIN, INPUT_PULLUP);
+    bool pressed = btn != "B" && digitalRead(BUTTON_A_PIN) == LOW;
 #else
     int pin = btn == "B" ? BUTTON_B_PIN : BUTTON_A_PIN;
     pinMode(pin, INPUT_PULLUP);
@@ -1293,6 +1364,13 @@ void handleLine(String line) {
 #else
     // 주변광 센서가 없는 일반 보드에서는 0을 응답합니다.
     Serial.println(F("SENSOR:ESP32_LIGHT:0"));
+#endif
+  } else if (line == "ESP32_SOUND_LEVEL") {
+#ifdef SEJONG_XIAO_SENSE
+    Serial.print(F("SENSOR:ESP32_SOUND_LEVEL:")); Serial.println(xiaoSoundLevel());
+#else
+    // 마이크가 없는 보드에서는 0을 응답합니다.
+    Serial.println(F("SENSOR:ESP32_SOUND_LEVEL:0"));
 #endif
   } else if (line.startsWith("ESP32_ACCEL:")) {
     String axis = fieldText(line, 0);
@@ -1364,7 +1442,7 @@ void handleLine(String line) {
   } else if (isScreenCommand(line)) {
 #ifdef SEJONG_K10
     if (!handleK10Screen(line)) unsupported(line);
-#elif defined(SEJONG_S3CAM)
+#elif defined(SEJONG_S3CAM) || defined(SEJONG_XIAO_SENSE)
     if (!handleS3Cam(line)) unsupported(line);
 #else
     unsupported(line);
@@ -1414,9 +1492,13 @@ void setup() {
   k10Tft.print("SEJONGLAB K10");
 #else
   pinMode(BUTTON_A_PIN, INPUT_PULLUP);
+#ifndef SEJONG_XIAO_SENSE
   pinMode(BUTTON_B_PIN, INPUT_PULLUP);
 #endif
-#ifdef SEJONG_HAS_NEOPIXEL
+#endif
+#ifdef SEJONG_XIAO_SENSE
+  showLeds(); // 내장 LED 끈 상태로 시작
+#elif defined(SEJONG_HAS_NEOPIXEL)
   ledStrip.begin();
   showLeds();
 #endif
@@ -1436,7 +1518,11 @@ void loop() {
   bool b = k10ButtonPressed("B");
 #else
   bool a = digitalRead(BUTTON_A_PIN) == LOW;
+#ifdef SEJONG_XIAO_SENSE
+  bool b = false; // 버튼 B 없음(GPIO14는 카메라 Y6)
+#else
   bool b = digitalRead(BUTTON_B_PIN) == LOW;
+#endif
 #endif
   if (a != lastButtonA) {
     lastButtonA = a;

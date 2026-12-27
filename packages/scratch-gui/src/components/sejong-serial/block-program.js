@@ -76,6 +76,8 @@ const sensorExpr = (blocks, block) => {
         return 'ESP32_LIGHT';
     case 'sejongEsp32S3_acceleration':
         return `ESP32_ACCEL:${menu(blocks, block, 'AXIS', 'X')}`;
+    case 'sejongEsp32S3_soundLevel':
+        return 'ESP32_SOUND_LEVEL';
     case 'sejongEsp32S3_millis':
         return 'ESP32_MILLIS';
     case 'sejongEsp32S3_ledBrightnessRead':

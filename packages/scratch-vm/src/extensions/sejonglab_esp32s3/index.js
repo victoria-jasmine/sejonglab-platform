@@ -245,6 +245,7 @@ class SejongLabEsp32S3Blocks {
                 rep('acceleration', '가속도 (mg) [AXIS] 읽기', {
                     AXIS: menuArg('axes', 'X')
                 }),
+                rep('soundLevel', '소리 레벨 읽기'),
                 '---',
                 cmd('ledOn', 'LED [INDEX] 색상 [COLOR] 켜기', {
                     INDEX: menuArg('ledIndexes', '0'),
@@ -645,6 +646,10 @@ class SejongLabEsp32S3Blocks {
     acceleration (args) {
         const axis = Cast.toString(args.AXIS);
         return this.bus.request(`ESP32_ACCEL_${axis}`, `ESP32_ACCEL:${axis}`, 1000);
+    }
+
+    soundLevel () {
+        return this.bus.request('ESP32_SOUND_LEVEL', 'ESP32_SOUND_LEVEL', 2000);
     }
 
     ledOn (args) {

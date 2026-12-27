@@ -14,6 +14,7 @@
  *     --esp32-dir /tmp/fw-esp32s3 \
  *     --k10-dir /tmp/fw-k10 \
  *     --s3cam-dir /tmp/fw-s3cam \
+ *     --xiao-dir /tmp/fw-xiao \
  *     --boot-app0 <esp32 core>/tools/partitions/boot_app0.bin \
  *     --microbit firmware/sejonglab_microbit/sejonglab_microbit.py
  *
@@ -25,6 +26,10 @@
  *   arduino-cli compile \
  *     --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=default,PSRAM=opi \
  *     --output-dir /tmp/fw-s3cam firmware/sejonglab_esp32s3cam
+ * XIAO ESP32S3 Sense compile:
+ *   arduino-cli compile \
+ *     --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=default,PSRAM=opi \
+ *     --output-dir /tmp/fw-xiao firmware/sejonglab_xiao_sense
  *
  * Required libraries for a full-featured build: Servo, LiquidCrystal I2C,
  * DHT sensor library, Adafruit NeoPixel, DFRobotDFPlayerMini, LedControl.
@@ -109,4 +114,10 @@ const s3camDir = option('--s3cam-dir');
 if (s3camDir) {
     embedEsp32Variant(s3camDir, 'sejonglab_esp32s3cam', 'esp32s3cam-firmware.js',
         'sejonglab_esp32s3cam.ino (ESP32-S3 camera board, CDCOnBoot=cdc, PSRAM=opi)');
+}
+
+const xiaoDir = option('--xiao-dir');
+if (xiaoDir) {
+    embedEsp32Variant(xiaoDir, 'sejonglab_xiao_sense', 'xiao-sense-firmware.js',
+        'sejonglab_xiao_sense.ino (XIAO ESP32S3 Sense, CDCOnBoot=cdc, FlashSize=8M, PSRAM=opi)');
 }

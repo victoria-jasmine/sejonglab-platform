@@ -126,6 +126,14 @@ D0, D1은 USB 시리얼 통신용이라 사용하지 마세요.
   Y2~Y9=11,9,8,10,12,18,17,16)으로 카메라 프레임 캡처 확인까지 동작합니다.
   카메라 핀은 보드마다 달라 다른 보드는 핀을 바꿔 다시 컴파일해야 하며,
   얼굴/QR 등 AI 인식은 아직 `UNSUPPORTED`입니다.
+- **XIAO ESP32S3 Sense 펌웨어** `firmware/sejonglab_xiao_sense/`:
+  Seeed 공식 핀맵(카메라 OV2640: XCLK10 SIOD40 SIOC39 VSYNC38 HREF47 PCLK13
+  Y2~Y9=15,17,18,16,14,12,11,48)으로 카메라 프레임 캡처가 동작하고,
+  PDM 마이크(CLK42/DATA41) 소리 레벨 블록과 내장 LED(GPIO21, 액티브 로우,
+  단색이라 켜짐/꺼짐만 반영, microSD CS와 공유)도 동작합니다.
+  버튼 B는 없고(GPIO14가 카메라 Y6), 얼굴/QR 등 AI 인식·녹음·TF 카드 저장은
+  아직 `UNSUPPORTED`입니다. 보드 설정: XIAO_ESP32S3, USB CDC On Boot: Enabled,
+  PSRAM: OPI PSRAM, Flash Size: 8MB. 일반 ESP32-S3 선택지는 그대로 유지됩니다.
 - 프로토콜: `ESP32_` 접두 텍스트 명령, 응답은 `SENSOR:<키>:<숫자>` /
   `VALUE:<키>:<문자열>` / `EVENT:<키>:<값>` 형식입니다.
   예) `ESP32_DWRITE:<핀>:<0|1>`, `ESP32_AREAD:<핀>` → `SENSOR:ESP32_AREAD_<핀>:<값>`,
@@ -138,7 +146,8 @@ Web Serial은 PC Chrome·Edge에서만 동작하며, 포트 선택은 사용자 
 상단 메뉴바의 **펌웨어 업로드** 버튼으로 학생이 Arduino IDE 없이 플랫폼에서
 바로 보드에 세종랩 펌웨어를 올릴 수 있습니다.
 
-1. 보드 선택(아두이노 우노 / ESP32-S3 / UNIHIKER K10 / ESP32-S3 카메라 보드 / 마이크로비트) → 보드를 USB로 연결
+1. 보드 선택(아두이노 우노 / ESP32-S3 / UNIHIKER K10 / ESP32-S3 카메라 보드 /
+   XIAO ESP32S3 Sense (카메라) / 마이크로비트) → 보드를 USB로 연결
 2. "펌웨어 업로드 시작" → 포트 선택창에서 보드 포트 선택
 3. 진행률이 100%가 되면 "장치 추가"로 연결
 
@@ -276,6 +285,7 @@ Cloudflare Pages 배포 시 빌드 명령 끝에서 소스맵(`*.map`)을 삭제
 
 - [ ] 실제 UNIHIKER K10에서 화면/LED/센서/스피커 실기기 확인
 - [ ] 실제 ESP32-S3 카메라 보드 캡처 확인
+- [ ] 실제 XIAO ESP32S3 Sense에서 카메라 캡처/마이크 소리 레벨/내장 LED 확인
 - [ ] AI 확장 블록: 웹캠/마이크 브라우저 처리, Teachable Machine 추론
 - [ ] 업로드 모드 변환 범위 확대 (조건식, 변수, 센서 리포터)
 - [ ] 백엔드: 강사 계정, 학급 코드, 작품 저장, 결제 구조 결정
