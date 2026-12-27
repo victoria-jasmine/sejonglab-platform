@@ -26,6 +26,7 @@ const builtinExtensions = {
     gdxfor: () => require('../extensions/scratch3_gdx_for'),
     faceSensing: () => require('../extensions/scratch3_face_sensing'),
     sejongArduino: () => require('../extensions/sejonglab_arduino'),
+    sejongEsp32Basic: () => require('../extensions/sejonglab_esp32'),
     sejongEsp32S3: () => require('../extensions/sejonglab_esp32s3'),
     sejongMicrobit: () => require('../extensions/sejonglab_microbit'),
     sejongHuskyLens: () => require('../extensions/sejonglab_huskylens'),

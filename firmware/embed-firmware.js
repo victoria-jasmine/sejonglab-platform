@@ -9,8 +9,11 @@
  *   arduino-cli compile \
  *     --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=4M,PartitionScheme=default \
  *     --output-dir /tmp/fw-esp32s3 firmware/sejonglab_esp32s3
+ *   arduino-cli compile --fqbn esp32:esp32:esp32 \
+ *     --output-dir /tmp/fw-esp32 firmware/sejonglab_esp32
  *   node firmware/embed-firmware.js \
  *     --uno /tmp/fw-uno/sejonglab_arduino.ino.hex \
+ *     --esp32basic-dir /tmp/fw-esp32 \
  *     --esp32-dir /tmp/fw-esp32s3 \
  *     --k10-dir /tmp/fw-k10 \
  *     --s3cam-dir /tmp/fw-s3cam \
@@ -82,8 +85,9 @@ if (microbitPy) {
     console.log(`microbit-firmware.js: ${source.length} chars`);
 }
 
-const readEsp32Images = (dir, sketch) => [
-    {file: `${sketch}.ino.bootloader.bin`, address: 0x0},
+// Classic ESP32 keeps its bootloader at 0x1000; ESP32-S3 family at 0x0.
+const readEsp32Images = (dir, sketch, bootloaderAddress = 0x0) => [
+    {file: `${sketch}.ino.bootloader.bin`, address: bootloaderAddress},
     {file: `${sketch}.ino.partitions.bin`, address: 0x8000},
     {file: option('--boot-app0'), address: 0xe000},
     {file: `${sketch}.ino.bin`, address: 0x10000}
@@ -94,55 +98,63 @@ const readEsp32Images = (dir, sketch) => [
     return {address: image.address, buffer};
 });
 
-const embedEsp32Variant = (dir, sketch, outFile, label) => {
-    const entries = readEsp32Images(dir, sketch).map(image =>
+const embedEsp32Variant = (dir, sketch, outFile, label, bootloaderAddress) => {
+    const entries = readEsp32Images(dir, sketch, bootloaderAddress).map(image =>
         `        {\n            address: ${image.address},\n            data:\n${base64Lines(image.buffer)}\n        }`);
     const body = `${header(label)}` +
         `module.exports = {\n    images: [\n${entries.join(',\n')}\n    ]\n};\n`;
     fs.writeFileSync(path.join(outDir, outFile), body);
 };
 
-// The K10 app image is several MB, so its embedded module is split into
-// chunk files below 1 MB each (GitHub snapshot pushes reject larger
-// requests). k10-firmware.js itself is a small manifest naming the chunk
-// count; firmware-panel.jsx loads every chunk and concatenates the
-// fragments per flash address.
-const K10_CHUNK_BASE64_CHARS = 650000;
+// Large app images (K10, basic ESP32) are split into chunk files below
+// 1 MB each (GitHub snapshot pushes reject larger requests). The base
+// module itself is a small manifest naming the chunk count;
+// firmware-panel.jsx loads every chunk and concatenates the fragments
+// per flash address.
+const CHUNK_BASE64_CHARS = 650000;
 
-const embedK10Variant = (dir, sketch, label) => {
+const embedChunkedVariant = (dir, sketch, baseName, label, bootloaderAddress) => {
     const chunks = [[]];
     let chunkChars = 0;
-    for (const image of readEsp32Images(dir, sketch)) {
+    for (const image of readEsp32Images(dir, sketch, bootloaderAddress)) {
         const base64 = image.buffer.toString('base64');
         for (let offset = 0; offset < base64.length;) {
-            const room = K10_CHUNK_BASE64_CHARS - chunkChars;
+            const room = CHUNK_BASE64_CHARS - chunkChars;
             const slice = base64.slice(offset, offset + room);
             chunks[chunks.length - 1].push({address: image.address, data: slice});
             chunkChars += slice.length;
             offset += slice.length;
-            if (chunkChars >= K10_CHUNK_BASE64_CHARS && offset < base64.length) {
+            if (chunkChars >= CHUNK_BASE64_CHARS && offset < base64.length) {
                 chunks.push([]);
                 chunkChars = 0;
             }
         }
     }
     for (const file of fs.readdirSync(outDir)) {
-        if (/^k10-firmware-\d+\.js$/.test(file)) fs.unlinkSync(path.join(outDir, file));
+        if (new RegExp(`^${baseName}-\\d+\\.js$`).test(file)) {
+            fs.unlinkSync(path.join(outDir, file));
+        }
     }
     chunks.forEach((fragments, index) => {
         const entries = fragments.map(fragment =>
             `    {\n        address: ${fragment.address},\n        data:\n${base64StringLines(fragment.data)}\n    }`);
         const body = `${header(`${label}, chunk ${index + 1}/${chunks.length}`)}` +
             `module.exports = [\n${entries.join(',\n')}\n];\n`;
-        const outFile = `k10-firmware-${index + 1}.js`;
+        const outFile = `${baseName}-${index + 1}.js`;
         fs.writeFileSync(path.join(outDir, outFile), body);
         console.log(`${outFile}: ${body.length} chars`);
     });
     const manifest = `${header(label)}` +
         `module.exports = {\n    chunkCount: ${chunks.length}\n};\n`;
-    fs.writeFileSync(path.join(outDir, 'k10-firmware.js'), manifest);
-    console.log(`k10-firmware.js: manifest for ${chunks.length} chunks`);
+    fs.writeFileSync(path.join(outDir, `${baseName}.js`), manifest);
+    console.log(`${baseName}.js: manifest for ${chunks.length} chunks`);
 };
+
+const esp32BasicDir = option('--esp32basic-dir');
+if (esp32BasicDir) {
+    embedChunkedVariant(esp32BasicDir, 'sejonglab_esp32', 'esp32-firmware',
+        'sejonglab_esp32.ino (esp32:esp32:esp32, basic ESP32 board)', 0x1000);
+}
 
 const esp32Dir = option('--esp32-dir');
 if (esp32Dir) {
@@ -152,7 +164,7 @@ if (esp32Dir) {
 
 const k10Dir = option('--k10-dir');
 if (k10Dir) {
-    embedK10Variant(k10Dir, 'sejonglab_k10',
+    embedChunkedVariant(k10Dir, 'sejonglab_k10', 'k10-firmware',
         'sejonglab_k10.ino (UNIHIKER K10 official BSP UNIHIKER:esp32:k10, CDCOnBoot=cdc, PSRAM=opi)');
 }
 

@@ -18,6 +18,10 @@
     LED, 토양수분, 조도, 버튼, 네오픽셀, MP3(DFPlayer),
     서보모터 1~4, 모터 M1/M2(L298N), 도트매트릭스(MAX7219)
   - 모든 세트 블록에서 핀 번호를 메뉴로 선택할 수 있습니다.
+- **세종랩 ESP32** 확장 블록 28개 (`packages/scratch-vm/src/extensions/sejonglab_esp32`)
+  - 기본 ESP32 보드 수업 예제 기준: 네오픽셀(GPIO14, 12개), 조도 CDS(ADC GPIO4),
+    온습도 DHT11(GPIO27), OLED SSD1306(SDA22/SCL21), 터치(GPIO33/32/35/34),
+    컬러 TCS34725(SCL16/SDA17), 블루투스 BLE. 핀은 예제 기본값 + 메뉴 선택 가능.
 - **세종랩 ESP32-S3** 확장 블록 (`packages/scratch-vm/src/extensions/sejonglab_esp32s3`)
   - UNIHIKER K10식 블록 세트: 시리얼, 핀(P0~P21), 시스템, 화면, 센서, LED, 오디오, AI
 - **세종랩 마이크로비트 V2** 확장 블록 51개 (`packages/scratch-vm/src/extensions/sejonglab_microbit`)
@@ -180,8 +184,8 @@ Web Serial은 PC Chrome·Edge에서만 동작하며, 포트 선택은 사용자 
 상단 메뉴바의 **펌웨어 업로드** 버튼으로 학생이 Arduino IDE 없이 플랫폼에서
 바로 보드에 세종랩 펌웨어를 올릴 수 있습니다.
 
-1. 보드 선택(아두이노 우노 / ESP32-S3 / UNIHIKER K10 / ESP32-S3 카메라 보드 /
-   XIAO ESP32S3 Sense (카메라) / 마이크로비트) → 보드를 USB로 연결
+1. 보드 선택(아두이노 우노 / 기본 ESP32 / ESP32-S3 / UNIHIKER K10 /
+   ESP32-S3 카메라 보드 / XIAO ESP32S3 Sense (카메라) / 마이크로비트) → 보드를 USB로 연결
 2. "펌웨어 업로드 시작" → 포트 선택창에서 보드 포트 선택
 3. 진행률이 100%가 되면 "장치 추가"로 연결
 
@@ -191,6 +195,10 @@ Web Serial은 PC Chrome·Edge에서만 동작하며, 포트 선택은 사용자 
 - ESP32-S3: Espressif 공식 `esptool-js`로 플래싱
   (`.../sejong-serial/esp32-flash.js`). bootloader(0x0)·partitions(0x8000)·
   boot_app0(0xe000)·app(0x10000) 바이너리를 base64 텍스트로 내장.
+- 기본 ESP32: 같은 `esptool-js`로 플래싱하되 bootloader 주소는 0x1000.
+  펌웨어는 `firmware/sejonglab_esp32/`(보드 설정 ESP32 Dev Module,
+  라이브러리 Adafruit NeoPixel·DHT sensor library·Adafruit SSD1306·
+  Adafruit TCS34725), 블록 확장은 '세종랩 ESP32'를 사용합니다.
 - 내장 펌웨어 모듈은 `.../sejong-serial/firmware/`에 있으며 동적 import로
   필요할 때만 내려받습니다. 펌웨어를 수정하면 arduino-cli로 다시 컴파일한 뒤
   `node firmware/embed-firmware.js`로 다시 내장하세요(사용법은 파일 상단 주석).
@@ -288,6 +296,7 @@ Web Serial은 PC Chrome·Edge에서만 동작하며, 포트 선택은 사용자 
 | 장치 | 실시간 모드 | 다운로드 모드 |
 | --- | --- | --- |
 | 아두이노 우노 | Web Serial 실시간 명령 | 프로그램 저장 방식(EEPROM, 전원 켜면 자동 실행) |
+| 기본 ESP32 | Web Serial 실시간 명령 | 프로그램 저장 방식(Preferences, 전원 켜면 자동 실행) |
 | ESP32-S3 | Web Serial 실시간 명령 | 프로그램 저장 방식(Preferences, 전원 켜면 자동 실행) |
 | 마이크로비트 V2 | USB Web Serial `MB_` 명령 실시간 제어 | 블록→MicroPython 변환, `main.py`를 MICROBIT 드라이브에 복사 |
 | 허스키렌즈 | 보드(우노/ESP32)를 거쳐 `HL_` 명령 | 보드 저장 프로그램 안에서 `HL_` 명령 실행 |
@@ -317,6 +326,7 @@ Cloudflare Pages 배포 시 빌드 명령 끝에서 소스맵(`*.map`)을 삭제
 
 ## 다음 단계
 
+- [ ] 실제 기본 ESP32 보드에서 네오픽셀/조도/온습도/OLED/터치/컬러/블루투스 확인
 - [ ] 실제 UNIHIKER K10에서 화면/LED/센서/스피커 실기기 확인
 - [ ] 실제 ESP32-S3 카메라 보드 캡처 확인
 - [ ] 실제 XIAO ESP32S3 Sense에서 카메라 캡처/마이크 소리 레벨/내장 LED 확인

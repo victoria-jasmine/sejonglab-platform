@@ -13,16 +13,10 @@ const base64ToBytes = base64 => {
     return bytes;
 };
 
-// The K10 firmware module is split into chunk files below 1 MB each;
-// k10-firmware.js is a manifest naming the chunk count. Load every chunk
-// and concatenate its fragments per flash address.
-const loadK10Firmware = async () => {
-    const manifestModule = await import('./firmware/k10-firmware.js');
-    const {chunkCount} = manifestModule.default || manifestModule;
-    const chunkModules = await Promise.all(
-        Array.from({length: chunkCount}, (_, index) =>
-            import(`./firmware/k10-firmware-${index + 1}.js`))
-    );
+// Large firmware modules (K10, basic ESP32) are split into chunk files
+// below 1 MB each; the base module is a manifest naming the chunk count.
+// Load every chunk and concatenate its fragments per flash address.
+const joinFirmwareChunks = chunkModules => {
     const imagesByAddress = new Map();
     for (const chunkModule of chunkModules) {
         for (const fragment of chunkModule.default || chunkModule) {
@@ -38,6 +32,26 @@ const loadK10Firmware = async () => {
         }
     }
     return {images: [...imagesByAddress.values()]};
+};
+
+const loadK10Firmware = async () => {
+    const manifestModule = await import('./firmware/k10-firmware.js');
+    const {chunkCount} = manifestModule.default || manifestModule;
+    const chunkModules = await Promise.all(
+        Array.from({length: chunkCount}, (_, index) =>
+            import(`./firmware/k10-firmware-${index + 1}.js`))
+    );
+    return joinFirmwareChunks(chunkModules);
+};
+
+const loadEsp32Firmware = async () => {
+    const manifestModule = await import('./firmware/esp32-firmware.js');
+    const {chunkCount} = manifestModule.default || manifestModule;
+    const chunkModules = await Promise.all(
+        Array.from({length: chunkCount}, (_, index) =>
+            import(`./firmware/esp32-firmware-${index + 1}.js`))
+    );
+    return joinFirmwareChunks(chunkModules);
 };
 
 /**
@@ -76,6 +90,8 @@ const FirmwarePanel = () => {
         let firmware;
         if (variant === 'k10') {
             firmware = await loadK10Firmware();
+        } else if (variant === 'esp32') {
+            firmware = await loadEsp32Firmware();
         } else {
             const firmwareModule = variant === 'xiao-sense' ?
                 await import('./firmware/xiao-sense-firmware.js') :
@@ -122,9 +138,10 @@ const FirmwarePanel = () => {
                 setMessage('아두이노 우노 펌웨어 업로드 완료! 이제 "장치 추가"로 연결해 보세요.');
             } else {
                 const {chip, resetOk} = await flashEsp32(port, board);
-                const boardName = board === 'k10' ? 'UNIHIKER K10' :
-                    (board === 'xiao-sense' ? 'XIAO ESP32S3 Sense' :
-                        (board === 'esp32s3cam' ? 'ESP32-S3 카메라 보드' : 'ESP32-S3'));
+                const boardName = board === 'esp32' ? '기본 ESP32' :
+                    (board === 'k10' ? 'UNIHIKER K10' :
+                        (board === 'xiao-sense' ? 'XIAO ESP32S3 Sense' :
+                            (board === 'esp32s3cam' ? 'ESP32-S3 카메라 보드' : 'ESP32-S3')));
                 const resetHint = resetOk ? '' :
                     ' 보드가 자동으로 다시 시작되지 않으면 리셋(EN) 버튼을 누르거나 USB를 뽑았다 다시 꽂아 주세요.';
                 setMessage(`${boardName} 펌웨어 업로드 완료! (${chip})${resetHint} 이제 "장치 추가"로 연결해 보세요.`);
@@ -138,7 +155,7 @@ const FirmwarePanel = () => {
                     '포트가 보이지 않으면 USB 드라이버(CH340/CP210x) 설치가 필요할 수 있어요.');
             } else {
                 const bootHint = board === 'uno' ? '' :
-                    ' ESP32-S3 계열은 BOOT 버튼을 누른 채로 업로드를 시작해야 할 때가 있어요.';
+                    ' ESP32 계열은 BOOT 버튼을 누른 채로 업로드를 시작해야 할 때가 있어요.';
                 setMessage(`업로드에 실패했어요: ${(error && error.message) || error} ` +
                     `보드 종류와 포트를 확인하고 다시 시도해 주세요.${bootHint}`);
             }
@@ -150,6 +167,7 @@ const FirmwarePanel = () => {
     const handleToggle = useCallback(() => setOpen(prev => !prev), []);
     const handleClose = useCallback(() => setOpen(false), []);
     const handleSelectUno = useCallback(() => setBoard('uno'), []);
+    const handleSelectEsp32Basic = useCallback(() => setBoard('esp32'), []);
     const handleSelectEsp32 = useCallback(() => setBoard('esp32s3'), []);
     const handleSelectK10 = useCallback(() => setBoard('k10'), []);
     const handleSelectEsp32Cam = useCallback(() => setBoard('esp32s3cam'), []);
@@ -207,6 +225,16 @@ const FirmwarePanel = () => {
                                 disabled={flashing}
                             />
                             {'아두이노 우노'}
+                        </label>
+                        <label className={styles.checkLabel}>
+                            <input
+                                type="radio"
+                                name="sejong-firmware-board"
+                                checked={board === 'esp32'}
+                                onChange={handleSelectEsp32Basic}
+                                disabled={flashing}
+                            />
+                            {'기본 ESP32'}
                         </label>
                         <label className={styles.checkLabel}>
                             <input
@@ -273,6 +301,13 @@ const FirmwarePanel = () => {
                             <li>{'업로드가 끝날 때까지 케이블을 뽑지 않아요.'}</li>
                             <li>{'완료되면 "장치 추가" 버튼으로 보드를 연결해요.'}</li>
                         </ol>
+                    )}
+                    {board === 'esp32' && (
+                        <p className={styles.hintText}>
+                            {'기본 ESP32 보드는 "세종랩 ESP32" 확장 블록을 사용해요. ' +
+                                '네오픽셀·조도·온습도·OLED·터치·컬러 센서와 블루투스가 동작합니다. ' +
+                                '보드에 따라 BOOT 버튼을 누른 채로 업로드를 시작해야 할 수 있어요.'}
+                        </p>
                     )}
                     {(board === 'esp32s3' || board === 'k10' || board === 'esp32s3cam' ||
                         board === 'xiao-sense') && (

@@ -2,229 +2,307 @@ const ArgumentType = require('../../extension-support/argument-type');
 const BlockType = require('../../extension-support/block-type');
 const Cast = require('../../util/cast');
 const formatMessage = require('format-message');
-const log = require('../../util/log');
+const {getSerialBus} = require('../sejonglab_arduino/serial-bus');
 
 /**
- * SejongLab ESP32 extension.
+ * SejongLab ESP32 (classic ESP32-WROOM) extension.
  *
- * Talks to an ESP32 (any model) or Arduino board over the Web Serial API
- * using a simple newline-terminated text protocol. The board must run
- * firmware that understands:
- *   DWRITE:<pin>:<0|1>      digital output
- *   SERVO:<pin>:<angle>     servo angle 0-180
- *   AREAD:<pin>             request analog value
- * and replies with:
- *   SENSOR:<pin>:<value>
- * Default baud rate is 115200.
+ * Block set follows the classroom MicroPython examples for the basic
+ * ESP32 board: NeoPixel (GPIO14, 12 LEDs), CDS light sensor (ADC GPIO4),
+ * DHT11 (GPIO27), SSD1306 OLED 128x64 (I2C SDA=22, SCL=21), touch inputs
+ * (GPIO33/32/35/34), TCS34725 color sensor (I2C SCL=16, SDA=17) and BLE
+ * peripheral. Commands are newline-terminated text at 115200 baud with an
+ * E32_ prefix; numeric replies use SENSOR:<key>:<value>, string replies
+ * VALUE:<key>:<text>, hat events EVENT:<key>:<value>. The firmware lives
+ * in firmware/sejonglab_esp32 in this repo and the connection is shared
+ * with the editor UI through the serial bus.
  */
+const clamp = (value, min, max) => Math.max(min, Math.min(max, Math.round(Cast.toNumber(value))));
+const clean = value => Cast.toString(value).replace(/[\r\n:]/g, ' ');
+const color = value => Cast.toString(value).replace(/[^#0-9a-fA-F]/g, '') || '#ffffff';
+
+const cmd = (opcode, text, args) => ({
+    opcode,
+    blockType: BlockType.COMMAND,
+    text,
+    arguments: args || {}
+});
+const rep = (opcode, text, args) => ({
+    opcode,
+    blockType: BlockType.REPORTER,
+    text,
+    arguments: args || {}
+});
+const bool = (opcode, text, args) => ({
+    opcode,
+    blockType: BlockType.BOOLEAN,
+    text,
+    arguments: args || {}
+});
+const hat = (opcode, text, args) => ({
+    opcode,
+    blockType: BlockType.HAT,
+    text,
+    isEdgeActivated: true,
+    restartExistingThreads: true,
+    arguments: args || {}
+});
+const pinArg = defaultValue => ({type: ArgumentType.STRING, menu: 'pins', defaultValue: String(defaultValue)});
+const numArg = defaultValue => ({type: ArgumentType.NUMBER, defaultValue});
+const strArg = defaultValue => ({type: ArgumentType.STRING, defaultValue});
+const menuArg = (menu, defaultValue) => ({type: ArgumentType.STRING, menu, defaultValue});
+const colorArg = defaultValue => ({type: ArgumentType.COLOR, defaultValue});
+
 class SejongLabEsp32Blocks {
     constructor (runtime) {
         this.runtime = runtime;
-        this._port = null;
-        this._reader = null;
-        this._readLoopPromise = null;
-        this._buffer = '';
-        this._sensorValues = {};
-        this._sensorWaiters = {};
+        this.bus = getSerialBus();
+        this._lastEventSeq = {};
+        this._started = false;
         runtime.on('RUNTIME_DISPOSED', () => {
-            this.disconnect().catch(() => {});
+            this.bus.disconnect().catch(() => {});
+        });
+        // PROJECT_START is emitted by Runtime.greenFlag() itself.
+        runtime.on('PROJECT_START', () => {
+            this._started = true;
+        });
+        runtime.on('PROJECT_STOP_ALL', () => {
+            this._started = false;
         });
     }
 
     getInfo () {
         return {
-            id: 'sejongEsp32',
+            id: 'sejongEsp32Basic',
             name: formatMessage({
-                id: 'sejongEsp32.categoryName',
+                id: 'sejongEsp32Basic.categoryName',
                 default: '세종랩 ESP32',
                 description: 'Label for the SejongLab ESP32 extension category'
             }),
             color1: '#0FBD8C',
-            color2: '#0DA57A',
-            color3: '#0B8E66',
+            color2: '#0B9E74',
+            color3: '#087F5B',
+            subcategoryPrefix: 'ESP32',
+            subcategories: ['연결', '네오픽셀', '조도 센서', '온습도 센서', 'OLED', '터치 센서', '컬러 센서', '블루투스'],
             blocks: [
-                {
-                    opcode: 'connect',
-                    blockType: BlockType.COMMAND,
-                    text: formatMessage({
-                        id: 'sejongEsp32.connect',
-                        default: 'ESP32 연결하기',
-                        description: 'Connect to an ESP32 board over Web Serial'
-                    })
-                },
-                {
-                    opcode: 'disconnect',
-                    blockType: BlockType.COMMAND,
-                    text: formatMessage({
-                        id: 'sejongEsp32.disconnect',
-                        default: 'ESP32 연결 끊기',
-                        description: 'Disconnect from the ESP32 board'
-                    })
-                },
-                {
-                    opcode: 'isConnected',
-                    blockType: BlockType.BOOLEAN,
-                    text: formatMessage({
-                        id: 'sejongEsp32.isConnected',
-                        default: 'ESP32 연결됨?',
-                        description: 'Whether the ESP32 board is connected'
-                    })
-                },
+                cmd('connect', 'ESP32 연결하기'),
+                cmd('disconnect', 'ESP32 연결 끊기'),
+                bool('isConnected', 'ESP32 연결됨?'),
+                hat('whenStart', 'ESP32 시작 시 (깃발 클릭)'),
                 '---',
-                {
-                    opcode: 'digitalWrite',
-                    blockType: BlockType.COMMAND,
-                    text: formatMessage({
-                        id: 'sejongEsp32.digitalWrite',
-                        default: '[PIN]번 핀 [STATE]',
-                        description: 'Set a digital pin on or off'
-                    }),
-                    arguments: {
-                        PIN: {type: ArgumentType.NUMBER, defaultValue: 2},
-                        STATE: {type: ArgumentType.STRING, menu: 'pinState', defaultValue: '1'}
-                    }
-                },
-                {
-                    opcode: 'servoWrite',
-                    blockType: BlockType.COMMAND,
-                    text: formatMessage({
-                        id: 'sejongEsp32.servoWrite',
-                        default: '[PIN]번 핀 서보 [ANGLE]도로',
-                        description: 'Move a servo to an angle'
-                    }),
-                    arguments: {
-                        PIN: {type: ArgumentType.NUMBER, defaultValue: 13},
-                        ANGLE: {type: ArgumentType.NUMBER, defaultValue: 90}
-                    }
-                },
-                {
-                    opcode: 'analogRead',
-                    blockType: BlockType.REPORTER,
-                    text: formatMessage({
-                        id: 'sejongEsp32.analogRead',
-                        default: '[PIN]번 핀 센서값',
-                        description: 'Read an analog sensor value from a pin'
-                    }),
-                    arguments: {
-                        PIN: {type: ArgumentType.NUMBER, defaultValue: 34}
-                    }
-                }
+                cmd('neoInit', '네오픽셀 [PIN]번 핀 LED [COUNT]개 사용하기', {
+                    PIN: pinArg(14),
+                    COUNT: numArg(12)
+                }),
+                cmd('neoSet', '네오픽셀 [INDEX]번째 LED 색상 [COLOR] 켜기', {
+                    INDEX: numArg(0),
+                    COLOR: colorArg('#ffffff')
+                }),
+                cmd('neoSetRgb', '네오픽셀 [INDEX]번째 LED 빨강 [R] 초록 [G] 파랑 [B]', {
+                    INDEX: numArg(0),
+                    R: numArg(255),
+                    G: numArg(255),
+                    B: numArg(255)
+                }),
+                cmd('neoAll', '네오픽셀 전체 색상 [COLOR] 켜기', {
+                    COLOR: colorArg('#ffffff')
+                }),
+                cmd('neoOff', '네오픽셀 전체 끄기'),
+                cmd('neoBrightness', '네오픽셀 밝기 [LEVEL] 설정 (0~255)', {
+                    LEVEL: numArg(255)
+                }),
+                '---',
+                rep('cdsRead', '조도 센서(CDS) [PIN]번 핀 값', {PIN: pinArg(4)}),
+                '---',
+                rep('dhtTemp', '온습도 센서(DHT11) [PIN]번 핀 온도', {PIN: pinArg(27)}),
+                rep('dhtHumi', '온습도 센서(DHT11) [PIN]번 핀 습도', {PIN: pinArg(27)}),
+                '---',
+                cmd('oledInit', 'OLED 화면 SDA [SDA]번 SCL [SCL]번 핀 사용하기', {
+                    SDA: pinArg(22),
+                    SCL: pinArg(21)
+                }),
+                cmd('oledText', 'OLED 화면 X [X] Y [Y] 위치에 [TEXT] 표시', {
+                    X: numArg(10),
+                    Y: numArg(20),
+                    TEXT: strArg('SEJONGLAB')
+                }),
+                cmd('oledClear', 'OLED 화면 지우기'),
+                '---',
+                hat('whenTouch', '터치 센서 [PIN]번 핀 눌렸을 때', {PIN: pinArg(33)}),
+                bool('touchPressed', '터치 센서 [PIN]번 핀 눌림?', {PIN: pinArg(33)}),
+                '---',
+                cmd('colorInit', '컬러 센서 SCL [SCL]번 SDA [SDA]번 핀 사용하기', {
+                    SCL: pinArg(16),
+                    SDA: pinArg(17)
+                }),
+                rep('colorRed', '컬러 센서 빨강 값'),
+                rep('colorGreen', '컬러 센서 초록 값'),
+                rep('colorBlue', '컬러 센서 파랑 값'),
+                rep('colorDominant', '컬러 센서 가장 강한 색'),
+                bool('colorIs', '컬러 센서 색이 [COLOR]인가?', {
+                    COLOR: menuArg('dominantColors', '빨강')
+                }),
+                '---',
+                cmd('bleInit', '블루투스 이름 [NAME]으로 시작하기', {
+                    NAME: strArg('SEJONGLAB')
+                }),
+                hat('whenBle', '블루투스 신호를 받으면'),
+                rep('bleValue', '블루투스로 받은 값'),
+                cmd('bleSend', '블루투스로 [TEXT] 보내기', {TEXT: strArg('hello')})
             ],
             menus: {
-                pinState: {
-                    acceptReporters: true,
-                    items: [
-                        {text: '켜기', value: '1'},
-                        {text: '끄기', value: '0'}
-                    ]
+                pins: {
+                    acceptReporters: false,
+                    items: [4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23,
+                        25, 26, 27, 32, 33, 34, 35, 36, 39]
+                        .map(pin => ({text: String(pin), value: String(pin)}))
+                },
+                dominantColors: {
+                    acceptReporters: false,
+                    items: ['빨강', '초록', '파랑'].map(name => ({text: name, value: name}))
                 }
             }
         };
     }
 
-    async connect () {
-        if (this._port) return;
-        if (typeof navigator === 'undefined' || !navigator.serial) {
-            log.warn('SejongLab ESP32: Web Serial is not supported in this browser.');
-            return;
-        }
-        try {
-            this._port = await navigator.serial.requestPort();
-            await this._port.open({baudRate: 115200});
-            this._readLoopPromise = this._readLoop();
-        } catch (e) {
-            log.warn(`SejongLab ESP32: connection failed: ${e.message}`);
-            this._port = null;
-        }
+    connect () {
+        return this.bus.connect();
     }
 
-    async disconnect () {
-        if (!this._port) return;
-        const port = this._port;
-        this._port = null;
-        try {
-            if (this._reader) await this._reader.cancel();
-        } catch { /* reader already closed */ }
-        try {
-            await port.close();
-        } catch { /* port already closed */ }
+    disconnect () {
+        return this.bus.disconnect();
     }
 
     isConnected () {
-        return Boolean(this._port);
+        return this.bus.isConnected();
     }
 
-    async _readLoop () {
-        const decoder = new TextDecoder();
-        while (this._port && this._port.readable) {
-            this._reader = this._port.readable.getReader();
-            try {
-                for (;;) {
-                    const {value, done} = await this._reader.read();
-                    if (done) break;
-                    this._buffer += decoder.decode(value, {stream: true});
-                    let idx;
-                    while ((idx = this._buffer.indexOf('\n')) >= 0) {
-                        const line = this._buffer.slice(0, idx).trim();
-                        this._buffer = this._buffer.slice(idx + 1);
-                        this._handleLine(line);
-                    }
-                }
-            } catch (e) {
-                log.warn(`SejongLab ESP32: read error: ${e.message}`);
-            } finally {
-                try {
-                    this._reader.releaseLock();
-                } catch { /* already released */ }
-                this._reader = null;
-            }
-            break;
-        }
+    whenStart () {
+        return this._started;
     }
 
-    _handleLine (line) {
-        const match = /^SENSOR:(\d+):(-?\d+(?:\.\d+)?)$/.exec(line);
-        if (!match) return;
-        const pin = match[1];
-        const value = Number(match[2]);
-        this._sensorValues[pin] = value;
-        const waiters = this._sensorWaiters[pin] || [];
-        delete this._sensorWaiters[pin];
-        waiters.forEach(resolve => resolve(value));
+    neoInit (args) {
+        return this.bus.send(
+            `E32_NEO_INIT:${Cast.toString(args.PIN)}:${clamp(args.COUNT, 1, 300)}`);
     }
 
-    async _send (line) {
-        if (!this._port || !this._port.writable) return;
-        const writer = this._port.writable.getWriter();
-        try {
-            await writer.write(new TextEncoder().encode(`${line}\n`));
-        } finally {
-            writer.releaseLock();
-        }
+    neoSet (args) {
+        return this.bus.send(
+            `E32_NEO_SET:${clamp(args.INDEX, 0, 299)}:${color(args.COLOR)}`);
     }
 
-    digitalWrite (args) {
-        const pin = Math.round(Cast.toNumber(args.PIN));
-        const state = Cast.toString(args.STATE) === '0' ? 0 : 1;
-        return this._send(`DWRITE:${pin}:${state}`);
+    neoSetRgb (args) {
+        return this.bus.send(
+            `E32_NEO_SET_RGB:${clamp(args.INDEX, 0, 299)}:${clamp(args.R, 0, 255)}:` +
+            `${clamp(args.G, 0, 255)}:${clamp(args.B, 0, 255)}`);
     }
 
-    servoWrite (args) {
-        const pin = Math.round(Cast.toNumber(args.PIN));
-        const angle = Math.max(0, Math.min(180, Math.round(Cast.toNumber(args.ANGLE))));
-        return this._send(`SERVO:${pin}:${angle}`);
+    neoAll (args) {
+        return this.bus.send(`E32_NEO_ALL:${color(args.COLOR)}`);
     }
 
-    async analogRead (args) {
-        const pin = Math.round(Cast.toNumber(args.PIN));
-        if (!this._port) return this._sensorValues[pin] || 0;
-        const reply = new Promise(resolve => {
-            const waiters = this._sensorWaiters[pin] || (this._sensorWaiters[pin] = []);
-            waiters.push(resolve);
-            setTimeout(() => resolve(this._sensorValues[pin] || 0), 500);
-        });
-        await this._send(`AREAD:${pin}`);
-        return reply;
+    neoOff () {
+        return this.bus.send('E32_NEO_OFF');
+    }
+
+    neoBrightness (args) {
+        return this.bus.send(`E32_NEO_BRIGHT:${clamp(args.LEVEL, 0, 255)}`);
+    }
+
+    cdsRead (args) {
+        const pin = Cast.toString(args.PIN);
+        return this.bus.request(`E32_CDS_${pin}`, `E32_CDS:${pin}`, 1000);
+    }
+
+    dhtTemp (args) {
+        const pin = Cast.toString(args.PIN);
+        return this.bus.request(`E32_DHT_TEMP_${pin}`, `E32_DHT_TEMP:${pin}`, 2000);
+    }
+
+    dhtHumi (args) {
+        const pin = Cast.toString(args.PIN);
+        return this.bus.request(`E32_DHT_HUMI_${pin}`, `E32_DHT_HUMI:${pin}`, 2000);
+    }
+
+    oledInit (args) {
+        return this.bus.send(
+            `E32_OLED_INIT:${Cast.toString(args.SDA)}:${Cast.toString(args.SCL)}`);
+    }
+
+    oledText (args) {
+        return this.bus.send(
+            `E32_OLED_TEXT:${clamp(args.X, 0, 127)}:${clamp(args.Y, 0, 63)}:${clean(args.TEXT)}`);
+    }
+
+    oledClear () {
+        return this.bus.send('E32_OLED_CLEAR');
+    }
+
+    whenTouch (args, util) {
+        const pin = Cast.toString(args.PIN);
+        const event = this.bus.events[`E32_TOUCH_${pin}`];
+        if (!event) return false;
+        // Consume each event per hat block, not per pin, so several hats
+        // watching the same pin each get their transition.
+        const hatKey = util && util.thread && util.thread.topBlock ?
+            `${util.target.id}:${util.thread.topBlock}` : `touch:${pin}`;
+        if (this._lastEventSeq[hatKey] === event.seq) return false;
+        this._lastEventSeq[hatKey] = event.seq;
+        return event.value === '1';
+    }
+
+    async touchPressed (args) {
+        const pin = Cast.toString(args.PIN);
+        const value = await this.bus.request(`E32_TOUCH_${pin}`, `E32_TOUCH:${pin}`, 1000);
+        return value > 0;
+    }
+
+    colorInit (args) {
+        return this.bus.send(
+            `E32_COLOR_INIT:${Cast.toString(args.SCL)}:${Cast.toString(args.SDA)}`);
+    }
+
+    colorRed () {
+        return this.bus.request('E32_COLOR_R', 'E32_COLOR:R', 2000);
+    }
+
+    colorGreen () {
+        return this.bus.request('E32_COLOR_G', 'E32_COLOR:G', 2000);
+    }
+
+    colorBlue () {
+        return this.bus.request('E32_COLOR_B', 'E32_COLOR:B', 2000);
+    }
+
+    colorDominant () {
+        return this.bus.requestText('E32_COLOR_DOM', 'E32_COLOR_DOM', 2000);
+    }
+
+    async colorIs (args) {
+        const dominant = await this.colorDominant();
+        return dominant === Cast.toString(args.COLOR);
+    }
+
+    bleInit (args) {
+        return this.bus.send(`E32_BLE_INIT:${clean(args.NAME) || 'SEJONGLAB'}`);
+    }
+
+    whenBle (args, util) {
+        const event = this.bus.events.E32_BLE;
+        if (!event) return false;
+        const hatKey = util && util.thread && util.thread.topBlock ?
+            `${util.target.id}:${util.thread.topBlock}` : 'ble';
+        if (this._lastEventSeq[hatKey] === event.seq) return false;
+        this._lastEventSeq[hatKey] = event.seq;
+        return true;
+    }
+
+    bleValue () {
+        return this.bus.btValue;
+    }
+
+    bleSend (args) {
+        return this.bus.send(`E32_BLE_SEND:${clean(args.TEXT)}`);
     }
 }
 

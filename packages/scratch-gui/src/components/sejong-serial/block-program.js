@@ -82,6 +82,20 @@ const sensorExpr = (blocks, block) => {
         return 'ESP32_MILLIS';
     case 'sejongEsp32S3_ledBrightnessRead':
         return 'ESP32_LED_BRIGHT';
+    case 'sejongEsp32Basic_cdsRead':
+        return `E32_CDS:${clamp(Number(menu(blocks, block, 'PIN', '4')), 0, 39)}`;
+    case 'sejongEsp32Basic_dhtTemp':
+        return `E32_DHT_TEMP:${clamp(Number(menu(blocks, block, 'PIN', '27')), 0, 39)}`;
+    case 'sejongEsp32Basic_dhtHumi':
+        return `E32_DHT_HUMI:${clamp(Number(menu(blocks, block, 'PIN', '27')), 0, 39)}`;
+    case 'sejongEsp32Basic_touchPressed':
+        return `E32_TOUCH:${clamp(Number(menu(blocks, block, 'PIN', '33')), 0, 39)}`;
+    case 'sejongEsp32Basic_colorRed':
+        return 'E32_COLOR:R';
+    case 'sejongEsp32Basic_colorGreen':
+        return 'E32_COLOR:G';
+    case 'sejongEsp32Basic_colorBlue':
+        return 'E32_COLOR:B';
     case 'sejongHuskyLens_totalCount':
         return `HL_TOTAL:${menu(blocks, block, 'TYPE', 'frame')}`;
     case 'sejongHuskyLens_learnedCount':
@@ -210,6 +224,31 @@ const deviceCommand = (blocks, block) => {
     case 'sejongEsp32S3_aiMode': return `ESP32_AI_MODE:${s('MODE', '얼굴 감지')}`;
     case 'sejongEsp32S3_faceLearn': return 'ESP32_FACE_LEARN';
     case 'sejongEsp32S3_ttsSpeak': return `ESP32_TTS:${s('TEXT', '안녕')}`;
+    // ESP32 (basic board sensors)
+    case 'sejongEsp32Basic_neoInit':
+        return `E32_NEO_INIT:${m('PIN', '14')}:${clamp(n('COUNT', 12), 1, 300)}`;
+    case 'sejongEsp32Basic_neoSet':
+        return `E32_NEO_SET:${clamp(n('INDEX', 0), 0, 299)}:${s('COLOR', '#ffffff')}`;
+    case 'sejongEsp32Basic_neoSetRgb':
+        return `E32_NEO_SET_RGB:${clamp(n('INDEX', 0), 0, 299)}:${clamp(n('R', 255), 0, 255)}:` +
+            `${clamp(n('G', 255), 0, 255)}:${clamp(n('B', 255), 0, 255)}`;
+    case 'sejongEsp32Basic_neoAll':
+        return `E32_NEO_ALL:${s('COLOR', '#ffffff')}`;
+    case 'sejongEsp32Basic_neoOff': return 'E32_NEO_OFF';
+    case 'sejongEsp32Basic_neoBrightness':
+        return `E32_NEO_BRIGHT:${clamp(n('LEVEL', 255), 0, 255)}`;
+    case 'sejongEsp32Basic_oledInit':
+        return `E32_OLED_INIT:${m('SDA', '22')}:${m('SCL', '21')}`;
+    case 'sejongEsp32Basic_oledText':
+        return `E32_OLED_TEXT:${clamp(n('X', 10), 0, 127)}:${clamp(n('Y', 20), 0, 63)}:` +
+            `${s('TEXT', 'SEJONGLAB')}`;
+    case 'sejongEsp32Basic_oledClear': return 'E32_OLED_CLEAR';
+    case 'sejongEsp32Basic_colorInit':
+        return `E32_COLOR_INIT:${m('SCL', '16')}:${m('SDA', '17')}`;
+    case 'sejongEsp32Basic_bleInit':
+        return `E32_BLE_INIT:${s('NAME', 'SEJONGLAB')}`;
+    case 'sejongEsp32Basic_bleSend':
+        return `E32_BLE_SEND:${s('TEXT', 'hello')}`;
     // HuskyLens (through Arduino/ESP32 board)
     case 'sejongHuskyLens_init': return `HL_INIT:${m('MODE', 'I2C')}`;
     case 'sejongHuskyLens_switchAlgorithm': return `HL_ALGORITHM:${clamp(n('ALGO', 0), 0, 6)}`;
@@ -249,6 +288,7 @@ const convertBlock = (blocks, block, ctx) => {
     const op = block.opcode;
     switch (op) {
     case 'event_whenflagclicked':
+    case 'sejongEsp32Basic_whenStart':
     case 'sejongEsp32S3_whenStart':
     case 'sejongMicrobit_whenStart':
     case 'sejongArduino_whenStart':
@@ -314,6 +354,7 @@ const convertBlock = (blocks, block, ctx) => {
 
 const hatOpcodes = [
     'event_whenflagclicked',
+    'sejongEsp32Basic_whenStart',
     'sejongEsp32S3_whenStart',
     'sejongArduino_whenStart',
     'sejongHuskyLens_whenStart'
@@ -333,6 +374,7 @@ const generateProgram = vm => {
         const hat = topLevel.find(block => hatOpcodes.includes(block.opcode));
         const device = topLevel.find(block =>
             block.opcode.startsWith('sejongArduino_') ||
+            block.opcode.startsWith('sejongEsp32Basic_') ||
             block.opcode.startsWith('sejongEsp32S3_') ||
             block.opcode.startsWith('sejongHuskyLens_'));
         if (hat || device) {

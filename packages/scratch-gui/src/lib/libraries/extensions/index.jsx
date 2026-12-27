@@ -49,6 +49,8 @@ import gdxforConnectionSmallIconURL from './gdxfor/gdxfor-small.svg';
 import faceSensingIconURL from './faceSensing/faceSensing.png';
 import sejongEsp32IconURL from './sejongEsp32/sejong-esp32.svg';
 import sejongEsp32InsetIconURL from './sejongEsp32/sejong-esp32-small.svg';
+import sejongEsp32BasicIconURL from './sejongEsp32Basic/sejong-esp32-basic.svg';
+import sejongEsp32BasicInsetIconURL from './sejongEsp32Basic/sejong-esp32-basic-small.svg';
 import sejongArduinoIconURL from './sejongArduino/sejong-arduino.svg';
 import sejongArduinoInsetIconURL from './sejongArduino/sejong-arduino-small.svg';
 import sejongHuskyLensIconURL from './sejongHuskyLens/sejong-huskylens.svg';
@@ -64,6 +66,14 @@ export default [
         iconURL: sejongArduinoIconURL,
         insetIconURL: sejongArduinoInsetIconURL,
         description: '아두이노 보드를 웹시리얼로 연결해 LCD·센서·모터를 제어해요.',
+        featured: true
+    },
+    {
+        name: '세종랩 ESP32',
+        extensionId: 'sejongEsp32Basic',
+        iconURL: sejongEsp32BasicIconURL,
+        insetIconURL: sejongEsp32BasicInsetIconURL,
+        description: '기본 ESP32 보드를 웹시리얼로 연결해 네오픽셀·조도·온습도·OLED·터치·컬러 센서와 블루투스 블록을 사용해요.',
         featured: true
     },
     {
