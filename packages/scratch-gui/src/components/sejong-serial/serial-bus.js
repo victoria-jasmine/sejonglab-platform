@@ -1,13 +1,21 @@
 /**
  * Shared Web Serial connection for SejongLab board blocks and the editor UI.
  *
- * The VM extension and the GUI components are bundled separately, so the
+ * The VM extensions and the GUI components are bundled separately, so the
  * single live connection is kept on globalThis. Whichever side loads first
  * creates it; the other side reuses the same object, port and line stream.
+ * This file is duplicated in scratch-vm (extensions/sejonglab_arduino) and
+ * scratch-gui (components/sejong-serial); keep both copies identical.
  *
  * Protocol: newline-terminated text at 115200 baud.
- * Board replies use `SENSOR:<key>:<value>` and `BT:<value>` lines; every
- * received line is also kept in `lines` for the serial monitor panel.
+ * Board replies use `SENSOR:<key>:<value>` (numeric), `VALUE:<key>:<text>`
+ * (string), `EVENT:<key>:<value>` (hat-block events) and `BT:<value>`
+ * lines; every received line is also kept in `lines` for the serial panel.
+ *
+ * Mode: 'realtime' sends block commands to the board immediately.
+ * 'upload' blocks realtime sends from blocks (send() without force) so a
+ * program can be converted to a sketch and uploaded instead; explicit UI
+ * sends (serial panel, text coding) pass {force: true}.
  */
 const createBus = () => {
     const bus = {
@@ -18,8 +26,16 @@ const createBus = () => {
         listeners: new Set(),
         sensorValues: {},
         sensorWaiters: {},
+        stringValues: {},
+        stringWaiters: {},
+        events: {},
         btValue: '',
         btSeq: 0,
+        lastLine: '',
+        rxSeq: 0,
+        mode: 'realtime',
+        showText: false,
+        showUpload: false,
         emit () {
             bus.listeners.forEach(fn => {
                 try {
@@ -35,6 +51,19 @@ const createBus = () => {
         },
         isConnected () {
             return Boolean(bus.port);
+        },
+        setMode (mode) {
+            bus.mode = mode === 'upload' ? 'upload' : 'realtime';
+            if (bus.mode === 'upload') bus.showUpload = true;
+            bus.emit();
+        },
+        setShowText (show) {
+            bus.showText = Boolean(show);
+            bus.emit();
+        },
+        setShowUpload (show) {
+            bus.showUpload = Boolean(show);
+            bus.emit();
         },
         async connect () {
             if (bus.port) return true;
@@ -70,7 +99,8 @@ const createBus = () => {
             }
             bus.emit();
         },
-        async send (line) {
+        async send (line, options) {
+            if (bus.mode === 'upload' && !(options && options.force)) return false;
             if (!bus.port || !bus.port.writable) return false;
             const writer = bus.port.writable.getWriter();
             try {
@@ -80,8 +110,21 @@ const createBus = () => {
             }
             return true;
         },
+        async sendRaw (text, options) {
+            if (bus.mode === 'upload' && !(options && options.force)) return false;
+            if (!bus.port || !bus.port.writable) return false;
+            const writer = bus.port.writable.getWriter();
+            try {
+                await writer.write(new TextEncoder().encode(text));
+            } finally {
+                writer.releaseLock();
+            }
+            return true;
+        },
         request (key, command, timeoutMs = 800) {
-            if (!bus.port) return Promise.resolve(bus.sensorValues[key] || 0);
+            if (!bus.port || bus.mode === 'upload') {
+                return Promise.resolve(bus.sensorValues[key] || 0);
+            }
             const reply = new Promise(resolve => {
                 const waiters = bus.sensorWaiters[key] || (bus.sensorWaiters[key] = []);
                 waiters.push(resolve);
@@ -90,17 +133,43 @@ const createBus = () => {
             bus.send(command);
             return reply;
         },
+        requestText (key, command, timeoutMs = 1200) {
+            if (!bus.port || bus.mode === 'upload') {
+                return Promise.resolve(bus.stringValues[key] || '');
+            }
+            const reply = new Promise(resolve => {
+                const waiters = bus.stringWaiters[key] || (bus.stringWaiters[key] = []);
+                waiters.push(resolve);
+                setTimeout(() => resolve(bus.stringValues[key] || ''), timeoutMs);
+            });
+            bus.send(command);
+            return reply;
+        },
         handleLine (line) {
             bus.lines.push(line);
             if (bus.lines.length > 200) bus.lines.splice(0, bus.lines.length - 200);
+            bus.lastLine = line;
+            bus.rxSeq++;
             const sensor = /^SENSOR:([^:]+):(-?\d+(?:\.\d+)?)$/.exec(line);
+            const value = /^VALUE:([^:]+):(.*)$/.exec(line);
+            const event = /^EVENT:([^:]+):(.*)$/.exec(line);
             if (sensor) {
                 const key = sensor[1];
-                const value = Number(sensor[2]);
-                bus.sensorValues[key] = value;
+                const num = Number(sensor[2]);
+                bus.sensorValues[key] = num;
                 const waiters = bus.sensorWaiters[key] || [];
                 delete bus.sensorWaiters[key];
-                waiters.forEach(resolve => resolve(value));
+                waiters.forEach(resolve => resolve(num));
+            } else if (value) {
+                const key = value[1];
+                bus.stringValues[key] = value[2];
+                const waiters = bus.stringWaiters[key] || [];
+                delete bus.stringWaiters[key];
+                waiters.forEach(resolve => resolve(value[2]));
+            } else if (event) {
+                const key = event[1];
+                const prev = bus.events[key] || {value: '', seq: 0};
+                bus.events[key] = {value: event[2], seq: prev.seq + 1};
             } else if (line.startsWith('BT:')) {
                 bus.btValue = line.slice(3);
                 bus.btSeq++;
@@ -155,4 +224,4 @@ const getSerialBus = () => {
     return globalThis.__sejongLabSerialBus;
 };
 
-export {getSerialBus};
+module.exports = {getSerialBus};

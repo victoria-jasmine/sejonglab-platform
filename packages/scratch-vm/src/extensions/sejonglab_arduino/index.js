@@ -21,6 +21,14 @@ const digitalPinItems = () => {
     return items;
 };
 
+const analogPinItems = () => {
+    const items = [];
+    for (let pin = 0; pin <= 5; pin++) {
+        items.push({text: `A${pin}`, value: String(pin)});
+    }
+    return items;
+};
+
 const clamp = (value, min, max) => Math.max(min, Math.min(max, Math.round(Cast.toNumber(value))));
 
 class SejongLabArduinoBlocks {
@@ -66,7 +74,7 @@ class SejongLabArduinoBlocks {
                     blockType: BlockType.COMMAND,
                     text: '[PIN]번 핀 [STATE]',
                     arguments: {
-                        PIN: {type: ArgumentType.NUMBER, defaultValue: 13},
+                        PIN: {type: ArgumentType.NUMBER, defaultValue: 6},
                         STATE: {type: ArgumentType.STRING, menu: 'pinState', defaultValue: '1'}
                     }
                 },
@@ -75,7 +83,7 @@ class SejongLabArduinoBlocks {
                     blockType: BlockType.COMMAND,
                     text: '[PIN]번 핀 서보 [ANGLE]도로',
                     arguments: {
-                        PIN: {type: ArgumentType.NUMBER, defaultValue: 6},
+                        PIN: {type: ArgumentType.NUMBER, defaultValue: 8},
                         ANGLE: {type: ArgumentType.NUMBER, defaultValue: 90}
                     }
                 },
@@ -208,8 +216,11 @@ class SejongLabArduinoBlocks {
                 {
                     opcode: 'rgbLed',
                     blockType: BlockType.COMMAND,
-                    text: 'RGB LED : 빨강 [R], 초록 [G], 파랑 [B]',
+                    text: 'RGB LED R핀 [RPIN] G핀 [GPIN] B핀 [BPIN] : 빨강 [R], 초록 [G], 파랑 [B]',
                     arguments: {
+                        RPIN: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '9'},
+                        GPIN: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '10'},
+                        BPIN: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '11'},
                         R: {type: ArgumentType.NUMBER, defaultValue: 100},
                         G: {type: ArgumentType.NUMBER, defaultValue: 100},
                         B: {type: ArgumentType.NUMBER, defaultValue: 100}
@@ -218,34 +229,50 @@ class SejongLabArduinoBlocks {
                 {
                     opcode: 'led6On',
                     blockType: BlockType.COMMAND,
-                    text: 'LED(D6) 켜기'
+                    text: 'LED([PIN]) 켜기',
+                    arguments: {
+                        PIN: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '6'}
+                    }
                 },
                 {
                     opcode: 'led6Off',
                     blockType: BlockType.COMMAND,
-                    text: 'LED(D6) 끄기'
+                    text: 'LED([PIN]) 끄기',
+                    arguments: {
+                        PIN: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '6'}
+                    }
                 },
                 {
                     opcode: 'soilRead',
                     blockType: BlockType.REPORTER,
-                    text: '토양수분센서(A1) 값 읽기'
+                    text: '토양수분센서([PIN]) 값 읽기',
+                    arguments: {
+                        PIN: {type: ArgumentType.STRING, menu: 'analogPins', defaultValue: '1'}
+                    }
                 },
                 {
                     opcode: 'lightRead',
                     blockType: BlockType.REPORTER,
-                    text: '조도센서(A0) 값 읽기'
+                    text: '조도센서([PIN]) 값 읽기',
+                    arguments: {
+                        PIN: {type: ArgumentType.STRING, menu: 'analogPins', defaultValue: '0'}
+                    }
                 },
                 {
                     opcode: 'buttonRead',
                     blockType: BlockType.BOOLEAN,
-                    text: '버튼(D4) 값'
+                    text: '버튼([PIN]) 값',
+                    arguments: {
+                        PIN: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '4'}
+                    }
                 },
                 '---',
                 {
                     opcode: 'neoInit',
                     blockType: BlockType.COMMAND,
-                    text: '네오픽셀 [COUNT] 개 연결',
+                    text: '네오픽셀 [PIN] 핀에 [COUNT] 개 연결',
                     arguments: {
+                        PIN: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '6'},
                         COUNT: {type: ArgumentType.NUMBER, defaultValue: 1}
                     }
                 },
@@ -280,7 +307,11 @@ class SejongLabArduinoBlocks {
                 {
                     opcode: 'mp3Init',
                     blockType: BlockType.COMMAND,
-                    text: 'MP3 모듈 연결하기'
+                    text: 'MP3 모듈 Rx: [RX] Tx: [TX] 연결하기',
+                    arguments: {
+                        RX: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '10'},
+                        TX: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '11'}
+                    }
                 },
                 {
                     opcode: 'mp3Volume',
@@ -307,9 +338,10 @@ class SejongLabArduinoBlocks {
                 {
                     opcode: 'servoUse',
                     blockType: BlockType.COMMAND,
-                    text: '서보모터 [SERVO] 사용',
+                    text: '서보모터 [SERVO] [PIN] 핀 사용',
                     arguments: {
-                        SERVO: {type: ArgumentType.STRING, menu: 'servos', defaultValue: '1'}
+                        SERVO: {type: ArgumentType.STRING, menu: 'servos', defaultValue: '1'},
+                        PIN: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '8'}
                     }
                 },
                 {
@@ -324,8 +356,11 @@ class SejongLabArduinoBlocks {
                 {
                     opcode: 'motor1',
                     blockType: BlockType.COMMAND,
-                    text: '모터(M1) 방향 [DIR], 속도 [SPEED] (0~255)',
+                    text: '모터(M1) EN [EN] IN1 [IN1] IN2 [IN2] 방향 [DIR], 속도 [SPEED] (0~255)',
                     arguments: {
+                        EN: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '5'},
+                        IN1: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '7'},
+                        IN2: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '8'},
                         DIR: {type: ArgumentType.STRING, menu: 'motorDir', defaultValue: '1'},
                         SPEED: {type: ArgumentType.NUMBER, defaultValue: 0}
                     }
@@ -333,8 +368,11 @@ class SejongLabArduinoBlocks {
                 {
                     opcode: 'motor2',
                     blockType: BlockType.COMMAND,
-                    text: '모터(M2) 방향 [DIR], 속도 [SPEED] (0~255)',
+                    text: '모터(M2) EN [EN] IN1 [IN1] IN2 [IN2] 방향 [DIR], 속도 [SPEED] (0~255)',
                     arguments: {
+                        EN: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '6'},
+                        IN1: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '12'},
+                        IN2: {type: ArgumentType.STRING, menu: 'digitalPins', defaultValue: '13'},
                         DIR: {type: ArgumentType.STRING, menu: 'motorDir', defaultValue: '1'},
                         SPEED: {type: ArgumentType.NUMBER, defaultValue: 0}
                     }
@@ -386,6 +424,10 @@ class SejongLabArduinoBlocks {
                 digitalPins: {
                     acceptReporters: false,
                     items: digitalPinItems()
+                },
+                analogPins: {
+                    acceptReporters: false,
+                    items: analogPinItems()
                 },
                 lcdAddr: {
                     acceptReporters: false,
@@ -546,32 +588,36 @@ class SejongLabArduinoBlocks {
 
     rgbLed (args) {
         return this.bus.send(
-            `RGB:${clamp(args.R, 0, 255)}:${clamp(args.G, 0, 255)}:${clamp(args.B, 0, 255)}`);
+            `RGB:${clamp(args.R, 0, 255)}:${clamp(args.G, 0, 255)}:${clamp(args.B, 0, 255)}:` +
+            `${clamp(args.RPIN, 2, 13)}:${clamp(args.GPIN, 2, 13)}:${clamp(args.BPIN, 2, 13)}`);
     }
 
-    led6On () {
-        return this.bus.send('DWRITE:6:1');
+    led6On (args) {
+        return this.bus.send(`DWRITE:${clamp(args.PIN, 2, 13)}:1`);
     }
 
-    led6Off () {
-        return this.bus.send('DWRITE:6:0');
+    led6Off (args) {
+        return this.bus.send(`DWRITE:${clamp(args.PIN, 2, 13)}:0`);
     }
 
-    soilRead () {
-        return this.bus.request('1', 'AREAD:1');
+    soilRead (args) {
+        const pin = clamp(args.PIN, 0, 5);
+        return this.bus.request(String(pin), `AREAD:${pin}`);
     }
 
-    lightRead () {
-        return this.bus.request('0', 'AREAD:0');
+    lightRead (args) {
+        const pin = clamp(args.PIN, 0, 5);
+        return this.bus.request(String(pin), `AREAD:${pin}`);
     }
 
-    async buttonRead () {
-        const value = await this.bus.request('BUTTON_4', 'BUTTON:4');
+    async buttonRead (args) {
+        const pin = clamp(args.PIN, 2, 13);
+        const value = await this.bus.request(`BUTTON_${pin}`, `BUTTON:${pin}`);
         return value > 0;
     }
 
     neoInit (args) {
-        return this.bus.send(`NEO_INIT:${clamp(args.COUNT, 1, 300)}`);
+        return this.bus.send(`NEO_INIT:${clamp(args.COUNT, 1, 300)}:${clamp(args.PIN, 2, 13)}`);
     }
 
     neoSet (args) {
@@ -590,8 +636,8 @@ class SejongLabArduinoBlocks {
         return this.bus.send('NEO_OFF');
     }
 
-    mp3Init () {
-        return this.bus.send('MP3_INIT');
+    mp3Init (args) {
+        return this.bus.send(`MP3_INIT:${clamp(args.RX, 2, 13)}:${clamp(args.TX, 2, 13)}`);
     }
 
     mp3Volume (args) {
@@ -607,7 +653,7 @@ class SejongLabArduinoBlocks {
     }
 
     servoUse (args) {
-        return this.bus.send(`SERVO_USE:${clamp(args.SERVO, 1, 4)}`);
+        return this.bus.send(`SERVO_USE:${clamp(args.SERVO, 1, 4)}:${clamp(args.PIN, 2, 13)}`);
     }
 
     servoMove (args) {
@@ -615,11 +661,15 @@ class SejongLabArduinoBlocks {
     }
 
     motor1 (args) {
-        return this.bus.send(`MOTOR:1:${clamp(args.DIR, 0, 1)}:${clamp(args.SPEED, 0, 255)}`);
+        return this.bus.send(
+            `MOTOR:1:${clamp(args.DIR, 0, 1)}:${clamp(args.SPEED, 0, 255)}:` +
+            `${clamp(args.EN, 2, 13)}:${clamp(args.IN1, 2, 13)}:${clamp(args.IN2, 2, 13)}`);
     }
 
     motor2 (args) {
-        return this.bus.send(`MOTOR:2:${clamp(args.DIR, 0, 1)}:${clamp(args.SPEED, 0, 255)}`);
+        return this.bus.send(
+            `MOTOR:2:${clamp(args.DIR, 0, 1)}:${clamp(args.SPEED, 0, 255)}:` +
+            `${clamp(args.EN, 2, 13)}:${clamp(args.IN1, 2, 13)}:${clamp(args.IN2, 2, 13)}`);
     }
 
     matrixInit (args) {

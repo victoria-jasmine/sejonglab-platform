@@ -27,7 +27,7 @@ const SerialPanel = () => {
     const handleSend = useCallback(() => {
         const line = text.trim();
         if (!line) return;
-        bus.send(line);
+        bus.send(line, {force: true});
         setText('');
     }, [bus, text]);
 

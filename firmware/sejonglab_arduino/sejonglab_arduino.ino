@@ -7,17 +7,20 @@
 // 아래 라이브러리가 설치돼 있으면 해당 블록이 자동으로 활성화됩니다(없으면 무시/0 응답).
 //   LiquidCrystal_I2C  : 1602 I2C LCD 블록
 //   DHT (Adafruit)     : 온습도센서 블록 (DHT11 기준, DHT22면 아래 DHT_TYPE 변경)
-//   Adafruit_NeoPixel  : 네오픽셀 블록 (핀 D6 고정)
-//   DFRobotDFPlayerMini: MP3 모듈 블록 (소프트웨어 시리얼 D10=RX, D11=TX)
+//   Adafruit_NeoPixel  : 네오픽셀 블록 (기본 핀 D6, 블록에서 선택 가능)
+//   DFRobotDFPlayerMini: MP3 모듈 블록 (기본 소프트웨어 시리얼 D10=RX, D11=TX, 블록에서 선택 가능)
 //   LedControl         : 도트매트릭스 블록
 // 설치: Arduino IDE > 스케치 > 라이브러리 포함하기 > 라이브러리 관리에서 이름 검색 후 설치.
 //
-// 고정 핀 기본값 (블록에서 바꿀 수 없는 것들)
+// 핀 기본값 (모든 세트 블록에서 핀 번호를 선택할 수 있습니다)
+//   LED 기본 D6, 서보 기본 D8
 //   RGB LED: R=D9, G=D10, B=D11
 //   네오픽셀: D6
-//   서보1=D6, 서보2=D9, 서보3=D10, 서보4=D11
+//   서보모터: 서보1=D8, 서보2=D9, 서보3=D10, 서보4=D11 (서보 사용 블록에서 핀 지정)
 //   모터 M1(L298N): ENA=D5, IN1=D7, IN2=D8 / M2: ENB=D6, IN3=D12, IN4=D13
 //   MP3(DFPlayer): D10(RX, 모듈 TX 연결), D11(TX, 모듈 RX에 1k 저항 거쳐 연결)
+// 텍스트 코딩 Python 전송(PY_BEGIN/PY:/PY_END)은 수신 확인만 합니다.
+// 아두이노에서는 Python을 실행할 수 없으므로 print() 줄만 시리얼로 되돌려줍니다.
 // 주의: D0, D1은 USB 시리얼 통신용이라 사용하지 마세요.
 
 #include <Servo.h>
@@ -49,11 +52,11 @@
 #define SEJONG_HAS_MATRIX 1
 #endif
 
-const int RGB_R = 9, RGB_G = 10, RGB_B = 11;
-const int NEO_PIN = 6;
-const int SERVO_PINS[4] = {6, 9, 10, 11};
-const int MOTOR_PINS[2][3] = {{5, 7, 8}, {6, 12, 13}}; // {EN, IN1, IN2}
-const int MP3_RX = 10, MP3_TX = 11;
+int rgbPins[3] = {9, 10, 11};
+int neoPin = 6;
+int servoPins[4] = {8, 9, 10, 11};
+int motorPins[2][3] = {{5, 7, 8}, {6, 12, 13}}; // {EN, IN1, IN2}
+int mp3Rx = 10, mp3Tx = 11;
 
 Servo servos[20];
 bool servoAttached[20] = {false};
@@ -69,7 +72,7 @@ LiquidCrystal_I2C *lcd = nullptr;
 Adafruit_NeoPixel *neo = nullptr;
 #endif
 #ifdef SEJONG_HAS_MP3
-SoftwareSerial mp3Serial(MP3_RX, MP3_TX);
+SoftwareSerial *mp3Serial = nullptr;
 DFRobotDFPlayerMini mp3;
 bool mp3Ready = false;
 #endif
@@ -99,6 +102,14 @@ String fieldText(const String &line, int index) {
   return line.substring(start);
 }
 
+int fieldCount(const String &line) {
+  int count = 0;
+  for (unsigned int i = 0; i < line.length(); i++) {
+    if (line[i] == ':') count++;
+  }
+  return count;
+}
+
 void attachServo(int pin) {
   if (pin < 2 || pin >= 20 || servoAttached[pin]) return;
   servos[pin].attach(pin);
@@ -118,12 +129,13 @@ void handleLine(String line) {
   } else if (line.startsWith("SERVO_N:")) {
     int n = constrain(fieldInt(line, 0), 1, 4);
     int angle = constrain(fieldInt(line, 1), 0, 180);
-    attachServo(SERVO_PINS[n - 1]);
-    servos[SERVO_PINS[n - 1]].write(angle);
+    attachServo(servoPins[n - 1]);
+    servos[servoPins[n - 1]].write(angle);
     Serial.print("OK:SERVO_N:"); Serial.print(n); Serial.print(":"); Serial.println(angle);
   } else if (line.startsWith("SERVO_USE:")) {
     int n = constrain(fieldInt(line, 0), 1, 4);
-    attachServo(SERVO_PINS[n - 1]);
+    if (fieldCount(line) >= 2) servoPins[n - 1] = constrain(fieldInt(line, 1), 2, 13);
+    attachServo(servoPins[n - 1]);
     Serial.print("OK:SERVO_USE:"); Serial.println(n);
   } else if (line.startsWith("SERVO:")) {
     int pin = fieldInt(line, 0);
@@ -160,20 +172,30 @@ void handleLine(String line) {
     tone(pin, freq, (unsigned long)(beats * 500));
     Serial.println("OK:BUZZER");
   } else if (line.startsWith("RGB:")) {
-    pinMode(RGB_R, OUTPUT); pinMode(RGB_G, OUTPUT); pinMode(RGB_B, OUTPUT);
-    analogWrite(RGB_R, constrain(fieldInt(line, 0), 0, 255));
-    analogWrite(RGB_G, constrain(fieldInt(line, 1), 0, 255));
-    analogWrite(RGB_B, constrain(fieldInt(line, 2), 0, 255));
+    if (fieldCount(line) >= 6) {
+      rgbPins[0] = constrain(fieldInt(line, 3), 2, 13);
+      rgbPins[1] = constrain(fieldInt(line, 4), 2, 13);
+      rgbPins[2] = constrain(fieldInt(line, 5), 2, 13);
+    }
+    for (int i = 0; i < 3; i++) {
+      pinMode(rgbPins[i], OUTPUT);
+      analogWrite(rgbPins[i], constrain(fieldInt(line, i), 0, 255));
+    }
     Serial.println("OK:RGB");
   } else if (line.startsWith("MOTOR:")) {
     int m = constrain(fieldInt(line, 0), 1, 2) - 1;
     int dir = fieldInt(line, 1), speed = constrain(fieldInt(line, 2), 0, 255);
-    pinMode(MOTOR_PINS[m][0], OUTPUT);
-    pinMode(MOTOR_PINS[m][1], OUTPUT);
-    pinMode(MOTOR_PINS[m][2], OUTPUT);
-    digitalWrite(MOTOR_PINS[m][1], dir ? HIGH : LOW);
-    digitalWrite(MOTOR_PINS[m][2], dir ? LOW : HIGH);
-    analogWrite(MOTOR_PINS[m][0], speed);
+    if (fieldCount(line) >= 6) {
+      motorPins[m][0] = constrain(fieldInt(line, 3), 2, 13);
+      motorPins[m][1] = constrain(fieldInt(line, 4), 2, 13);
+      motorPins[m][2] = constrain(fieldInt(line, 5), 2, 13);
+    }
+    pinMode(motorPins[m][0], OUTPUT);
+    pinMode(motorPins[m][1], OUTPUT);
+    pinMode(motorPins[m][2], OUTPUT);
+    digitalWrite(motorPins[m][1], dir ? HIGH : LOW);
+    digitalWrite(motorPins[m][2], dir ? LOW : HIGH);
+    analogWrite(motorPins[m][0], speed);
     Serial.println("OK:MOTOR");
   } else if (line.startsWith("BT_SETUP:")) {
     int rx = fieldInt(line, 0), tx = fieldInt(line, 1);
@@ -226,8 +248,9 @@ void handleLine(String line) {
 #ifdef SEJONG_HAS_NEOPIXEL
   else if (line.startsWith("NEO_INIT:")) {
     int count = constrain(fieldInt(line, 0), 1, 300);
+    if (fieldCount(line) >= 2) neoPin = constrain(fieldInt(line, 1), 2, 13);
     if (neo) delete neo;
-    neo = new Adafruit_NeoPixel(count, NEO_PIN, NEO_GRB + NEO_KHZ800);
+    neo = new Adafruit_NeoPixel(count, neoPin, NEO_GRB + NEO_KHZ800);
     neo->begin();
     neo->show();
     Serial.println("OK:NEO_INIT");
@@ -250,9 +273,15 @@ void handleLine(String line) {
   }
 #endif
 #ifdef SEJONG_HAS_MP3
-  else if (line == "MP3_INIT") {
-    mp3Serial.begin(9600);
-    mp3Ready = mp3.begin(mp3Serial);
+  else if (line.startsWith("MP3_INIT")) {
+    if (fieldCount(line) >= 2) {
+      mp3Rx = constrain(fieldInt(line, 0), 2, 13);
+      mp3Tx = constrain(fieldInt(line, 1), 2, 13);
+    }
+    if (mp3Serial) delete mp3Serial;
+    mp3Serial = new SoftwareSerial(mp3Rx, mp3Tx);
+    mp3Serial->begin(9600);
+    mp3Ready = mp3.begin(*mp3Serial);
     Serial.print("OK:MP3_INIT:"); Serial.println(mp3Ready ? 1 : 0);
   } else if (line.startsWith("MP3_VOL:")) {
     if (mp3Ready) mp3.volume(constrain(fieldInt(line, 0), 0, 30));
@@ -292,7 +321,21 @@ void handleLine(String line) {
     if (matrix) matrix->clearDisplay(0);
   }
 #endif
-  else {
+  else if (line == "PY_BEGIN") {
+    Serial.println("OK:PY_BEGIN");
+  } else if (line.startsWith("PY:")) {
+    // 아두이노는 Python 실행 불가: print("...") 줄만 되돌려 전송 확인
+    String code = fieldText(line, 0);
+    code.trim();
+    if (code.startsWith("print(")) {
+      int first = code.indexOf('"');
+      int last = code.lastIndexOf('"');
+      if (first >= 0 && last > first) Serial.println(code.substring(first + 1, last));
+    }
+    Serial.println("OK:PY");
+  } else if (line == "PY_END") {
+    Serial.println("OK:PY_END");
+  } else {
     Serial.print("UNKNOWN:"); Serial.println(line);
   }
 }

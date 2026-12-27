@@ -61,6 +61,14 @@ export default [
         featured: true
     },
     {
+        name: '세종랩 ESP32-S3',
+        extensionId: 'sejongEsp32S3',
+        iconURL: sejongEsp32IconURL,
+        insetIconURL: sejongEsp32InsetIconURL,
+        description: 'ESP32-S3 보드를 웹시리얼로 연결해 화면·센서·LED·AI 블록을 사용해요.',
+        featured: true
+    },
+    {
         name: (
             <FormattedMessage
                 defaultMessage="Music"

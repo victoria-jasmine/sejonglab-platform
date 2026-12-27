@@ -29,6 +29,7 @@ import EditMenu from './edit-menu.jsx';
 import ModeMenu from './mode-menu.jsx';
 import AboutMenu from './about-menu.jsx';
 import DeviceButton from '../sejong-serial/device-button.jsx';
+import ModeToggle from '../sejong-serial/mode-toggle.jsx';
 
 import {openTipsLibrary, openDebugModal} from '../../reducers/modals';
 import {setPlayer} from '../../reducers/mode';
@@ -379,6 +380,7 @@ class MenuBar extends React.Component {
                             depth={1}
                         />
                         <DeviceButton />
+                        <ModeToggle />
                         {this.props.isTotallyNormal && (<ModeMenu
                             onSetMode={this.handleSetMode}
                             modeNow={this.props.modeNow}
