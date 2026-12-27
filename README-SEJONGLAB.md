@@ -107,20 +107,30 @@ D0, D1은 USB 시리얼 통신용이라 사용하지 마세요.
 - 일반 ESP32-S3-WROOM-1 보드에서 바로 되는 것: 핀 모드/디지털·아날로그 읽기/
   디지털·PWM 출력(P0~P21), 시스템 실행 시간, MAC 주소, serial1(Rx/Tx 지정),
   버튼 A(GPIO0)/B(GPIO14, 풀업, 누르면 1, 상태 변화 시 `EVENT:BUTTON_A:<0|1>`),
-  온도(내장 센서), LED 색상/밝기(`Adafruit NeoPixel` 설치 시, 기본 GPIO48).
+  온도(내장 센서), LED 색상/밝기(WS2812 직접 구동, 기본 GPIO48).
 - 보드별 하드웨어가 필요한 것(없으면 `UNSUPPORTED:<명령>` 응답,
   센서형 요청은 0/빈 값 응답): 화면(TFT), 카메라, 얼굴/QR/동작 AI,
   오디오·음성 인식/합성, TF 카드, 가속도/자세(IMU), 주변광.
 - **UNIHIKER K10 전용 펌웨어** `firmware/sejonglab_k10/sejonglab_k10.ino`:
   블록 확장은 '세종랩 ESP32-S3' 하나로 공용하고 펌웨어만 보드별로 고릅니다.
-  화면(ILI9341 240x320, 방향/배경색/텍스트 줄·좌표/점/선/원/사각형/QR/지우기),
-  RGB LED x3(GPIO46), 버튼 A/B(XL9535 경유), 온도(AHT20), 주변광(LTR303ALS),
-  가속도·자세(SC7A20H), 스피커 음표/내장 음악(I2S)이 실제로 동작합니다.
-  카메라/AI 인식/음성 인식·합성/TF 카드/이미지 표시는 아직 `UNSUPPORTED`입니다.
+  화면(ILI9341 240x320, 방향/배경색/캐시 표시/텍스트 줄·좌표/점/선/원/사각형/
+  QR 표시·지우기/지우기), 카메라 화면 표시(GC2145, JPEG 디코딩해 TFT에 표시),
+  RGB LED x3(GPIO46, WS2812 직접 구동, 부팅 시 초록 자가 테스트),
+  버튼 A/B(XL9535 경유), 자세/온도(AHT20)/주변광(LTR303ALS)/가속도(SC7A20H),
+  소리 레벨(ES7243E 마이크), 스피커 음표/내장 음악(I2S)이 실제로 동작합니다.
+  TF 카드(SPI: SCLK44/MOSI42/MISO41/CS40, 공식 회로도에서 해독):
+  사진 JPEG 저장, BMP/JPEG 이미지 표시(로컬 이미지는 TF의 local.bmp/image.bmp),
+  WAV 오디오 재생, 마이크 녹음 WAV 저장이 동작합니다.
+  동작 감지 AI는 카메라 프레임 차이로 구현했습니다(민감도 블록 반영).
+  미지원(`UNSUPPORTED`)과 사유: 얼굴 감지/인식/학습·고양이/강아지 얼굴·색상 감지
+  (esp-dl AI 모델이 Arduino 코어에 없음), QR 코드 내용 읽기(QR 디코더 없음),
+  음성 인식/음성 합성(공식 SDK 모델 필요), PNG 이미지 표시(PNG 디코더 없음,
+  BMP/JPEG 사용), MP3 재생(MP3 디코더 없음, WAV 사용).
   화면 텍스트는 영문/숫자만 표시됩니다(한글 글꼴 없음).
-  필요 라이브러리: Adafruit NeoPixel, Adafruit ILI9341, Adafruit GFX Library
+  필요 라이브러리: Adafruit ILI9341, Adafruit GFX Library
   (QR 소스는 ESP-IDF 헤더와 이름 충돌을 피해 펌웨어 폴더에 내장, MIT).
-  보드 설정: ESP32S3 Dev Module, USB CDC On Boot: Enabled, Flash Size: 16MB.
+  보드 설정: ESP32S3 Dev Module, USB CDC On Boot: Enabled, Flash Size: 16MB,
+  PSRAM: OPI PSRAM.
 - **ESP32-S3 카메라 보드 펌웨어** `firmware/sejonglab_esp32s3cam/`:
   대표 핀맵(ESP32-S3-CAM/EYE 계열: XCLK15 SIOD4 SIOC5 VSYNC6 HREF7 PCLK13
   Y2~Y9=11,9,8,10,12,18,17,16)으로 카메라 프레임 캡처 확인까지 동작합니다.

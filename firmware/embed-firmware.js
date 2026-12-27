@@ -20,7 +20,7 @@
  *
  * K10 compile (16MB flash):
  *   arduino-cli compile \
- *     --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=default \
+ *     --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=default,PSRAM=opi \
  *     --output-dir /tmp/fw-k10 firmware/sejonglab_k10
  * Camera board compile:
  *   arduino-cli compile \
