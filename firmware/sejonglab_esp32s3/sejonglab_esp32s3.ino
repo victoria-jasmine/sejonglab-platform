@@ -21,13 +21,24 @@
 // 일반 보드에서 하드웨어가 없는 기능은 UNSUPPORTED:<명령> 을 응답합니다.
 // UNIHIKER K10 빌드(SEJONG_K10) 필요 라이브러리:
 //   Adafruit ILI9341, Adafruit GFX Library, QRCode
-// K10 핀맵(DFRobot 위키/커뮤니티 하드웨어 문서 기준):
-//   LCD ILI9341 240x320 SPI: SCLK=12 MOSI=21 DC=13 CS=14, 백라이트는
-//   XL9535(I2C 0x20) P0.0, 버튼 B=P0.2, 버튼 A=P1.4 (눌리면 LOW)
-//   RGB LED WS2812 x3: GPIO46 / I2C SDA=47 SCL=48
-//   AHT20 온습도 0x38, LTR303ALS 조도 0x29, SC7A20H 가속도 0x19
-//   스피커 I2S(NS4168): BCLK=0 LRCLK=38 DOUT=45 MCLK=3, 마이크 DIN=39
-//   카메라 GC2145(DVP), TF카드 SPI SCLK=44 MOSI=42 MISO=41 CS=40
+// K10 핀맵(공식 회로도 DFR0992 Rev V1.0 대조 완료, 2026-12-28):
+//   LCD ILI9341 240x320 SPI: SCLK=12 MOSI=21 DC=13 CS=14 (MISO 미연결,
+//   리셋은 RC 회로). 백라이트는 XL9535(I2C 0x20) P0.0이 트랜지스터 구동.
+//   XL9535: P0.0=백라이트, P0.1=카메라 리셋, P0.2=버튼 B(P11), P1.4=버튼 A(P5),
+//   P1.7=녹색 사용자 LED. 확장핀 P2~P15도 XL9535 경유(아래 매핑표 참조).
+//   RGB LED WS2812 x3: GPIO46, 전원 3V3 / I2C SDA=47 SCL=48
+//   AHT20 온습도 0x38, LTR-303ALS 조도 0x29, SC7A20H 가속도 0x19,
+//   ES7243E 마이크 ADC 0x11 (AD0=3V3, AD1=GND, AD2=풀다운)
+//   스피커 NS4168 I2S: BCLK=0 LRCLK=38 SDATA(DOUT)=45. CTRL 핀이 3V3에
+//   고정돼 오른쪽 채널만 재생(앰프 인에이블/게인 핀 없음).
+//   마이크 ES7243E: MCLK=3, SDOUT(DIN)=39, BCLK/LRCLK는 스피커와 공유.
+//   카메라 GC2145 DVP: D2=8 D3=10 D4=11 D5=9 D6=18 D7=16 D8=15 D9=6,
+//   XCLK=7 PCLK=17 VSYNC=4 HREF=5, 리셋=XL9535 P0.1, PWDN=GND 고정,
+//   전원 2.8V/1.8V 레귤레이터 상시 ON(인에이블 핀 없음).
+//   TF카드 SPI3: SCLK=44 MOSI=42 MISO=41 CS=40 (폰트칩과 버스 공유,
+//   폰트칩 CS는 CS3 반전 신호라 카드 선택 시 자동 해제됨).
+//   확장 포트: P0=GPIO1, P1=GPIO2, P19=SCL(48), P20=SDA(47) 직접 연결,
+//   P2~P15는 XL9535 경유. 전원 인에이블 핀은 회로도상 없음.
 // XIAO ESP32S3 Sense 빌드(SEJONG_XIAO_SENSE) 핀맵(Seeed 공식 위키 기준):
 //   카메라 OV2640: XCLK=10 SIOD=40 SIOC=39 VSYNC=38 HREF=47 PCLK=13
 //   Y2~Y9=15,17,18,16,14,12,11,48, PWDN/RESET 없음
@@ -39,7 +50,7 @@
 #include <WiFi.h>
 #include <Preferences.h>
 #include <driver/gpio.h>
-#include <esp_cpu.h>
+#include <driver/rmt_tx.h>
 
 #if __has_include(<TFT_eSPI.h>)
 #define SEJONG_HAS_SCREEN 1
@@ -123,15 +134,29 @@ void showLeds() {
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, (ledColors[0] != 0 && ledBrightness > 0) ? LOW : HIGH);
 #else
-  // WS2812 신호를 직접 만듭니다. RMT 기반 라이브러리는 보드/코어 조합에 따라
-  // 신호가 나가지 않는 경우가 있어, 사이클 카운터로 타이밍을 맞춥니다.
-  // GRB 순서, 800kHz: 1비트 = 높음 0.80us/낮음 0.45us,
-  // 0비트 = 높음 0.40us/낮음 0.85us (WS2812B 규격 중앙값).
-  const uint32_t cpuMHz = getCpuFrequencyMhz();
-  const uint32_t t1h = cpuMHz * 80 / 100;
-  const uint32_t t1l = cpuMHz * 45 / 100;
-  const uint32_t t0h = cpuMHz * 40 / 100;
-  const uint32_t t0l = cpuMHz * 85 / 100;
+  // WS2812 신호는 RMT 하드웨어로 만듭니다. 비트뱅 방식은 함수 호출
+  // 오버헤드만큼 펄스가 길어져 타이밍 규격을 벗어날 수 있었습니다.
+  // GRB 순서, 10MHz RMT 클록(1틱=0.1us): 1비트=높음 0.8/낮음 0.45us,
+  // 0비트=높음 0.4/낮음 0.85us (WS2812B 규격 중앙값).
+  static rmt_channel_handle_t rmtChan = nullptr;
+  static rmt_encoder_handle_t rmtEncoder = nullptr;
+  if (!rmtChan) {
+    rmt_tx_channel_config_t chanCfg = {};
+    chanCfg.gpio_num = (gpio_num_t)LED_PIN;
+    chanCfg.clk_src = RMT_CLK_SRC_DEFAULT;
+    chanCfg.resolution_hz = 10000000;
+    chanCfg.mem_block_symbols = 64;
+    chanCfg.trans_queue_depth = 4;
+    if (rmt_new_tx_channel(&chanCfg, &rmtChan) != ESP_OK) return;
+    rmt_bytes_encoder_config_t encCfg = {};
+    encCfg.bit0.level0 = 1; encCfg.bit0.duration0 = 4;
+    encCfg.bit0.level1 = 0; encCfg.bit0.duration1 = 9;
+    encCfg.bit1.level0 = 1; encCfg.bit1.duration0 = 8;
+    encCfg.bit1.level1 = 0; encCfg.bit1.duration1 = 5;
+    encCfg.flags.msb_first = 1;
+    if (rmt_new_bytes_encoder(&encCfg, &rmtEncoder) != ESP_OK) return;
+    if (rmt_enable(rmtChan) != ESP_OK) return;
+  }
   const uint32_t scale = map(ledBrightness, 0, 9, 0, 255);
   uint8_t bytes[LED_COUNT * 3];
   for (int i = 0; i < LED_COUNT; i++) {
@@ -139,25 +164,12 @@ void showLeds() {
     bytes[i * 3 + 1] = (uint8_t)(((ledColors[i] >> 16) & 0xFF) * scale / 255); // R
     bytes[i * 3 + 2] = (uint8_t)((ledColors[i] & 0xFF) * scale / 255);         // B
   }
-  gpio_set_direction((gpio_num_t)LED_PIN, GPIO_MODE_OUTPUT);
-  gpio_set_drive_capability((gpio_num_t)LED_PIN, GPIO_DRIVE_CAP_3);
-  gpio_set_level((gpio_num_t)LED_PIN, 0);
-  delayMicroseconds(300); // 래치(리셋) 구간
-  portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
-  portENTER_CRITICAL(&mux);
-  for (int i = 0; i < LED_COUNT * 3; i++) {
-    for (int bit = 7; bit >= 0; bit--) {
-      const bool one = (bytes[i] >> bit) & 1;
-      gpio_set_level((gpio_num_t)LED_PIN, 1);
-      uint32_t start = esp_cpu_get_cycle_count();
-      while (esp_cpu_get_cycle_count() - start < (one ? t1h : t0h)) {}
-      gpio_set_level((gpio_num_t)LED_PIN, 0);
-      start = esp_cpu_get_cycle_count();
-      while (esp_cpu_get_cycle_count() - start < (one ? t1l : t0l)) {}
-    }
+  rmt_transmit_config_t txCfg = {};
+  txCfg.loop_count = 0;
+  if (rmt_transmit(rmtChan, rmtEncoder, bytes, sizeof(bytes), &txCfg) == ESP_OK) {
+    rmt_tx_wait_all_done(rmtChan, 100);
   }
-  portEXIT_CRITICAL(&mux);
-  delayMicroseconds(300);
+  delayMicroseconds(300); // 래치(리셋) 구간
 #endif
 }
 
@@ -207,6 +219,71 @@ void k10XlWrite(uint8_t reg, uint8_t value) {
   Wire.endTransmission();
 }
 
+// 확장 포트 핀(P0~P21) 매핑 (회로도 micro:bit 엣지 커넥터 기준).
+// P0=GPIO1, P1=GPIO2, P19=SCL(GPIO48), P20=SDA(GPIO47)은 직접 연결이고,
+// P2~P15는 XL9535를 거칩니다. P7/P16~P18/P21은 연결이 없습니다.
+// 반환값: 직접 GPIO면 그 번호, XL9535 경유면 -1, 미연결이면 -2.
+int k10PinGpio(int pin) {
+  if (pin == 0) return 1;
+  if (pin == 1) return 2;
+  if (pin == 19) return 48;
+  if (pin == 20) return 47;
+  return (pin >= 2 && pin <= 15) ? -1 : -2;
+}
+
+// XL9535 포트/비트: {포트(0/1), 비트} (P2=P0.7, P3=P1.6, P4=P1.5,
+// P5=P1.4, P6=P1.3, P8=P1.0, P9=P1.1, P10=P1.2, P11=P0.2, P12=P0.3,
+// P13=P0.4, P14=P0.5, P15=P0.6, P7 없음)
+bool k10PinXl(int pin, uint8_t &port, uint8_t &bit) {
+  static const int8_t map[16][2] = {
+    {-1, -1}, {-1, -1}, {0, 7}, {1, 6}, {1, 5}, {1, 4}, {1, 3}, {-1, -1},
+    {1, 0}, {1, 1}, {1, 2}, {0, 2}, {0, 3}, {0, 4}, {0, 5}, {0, 6}};
+  if (pin < 2 || pin > 15 || map[pin][0] < 0) return false;
+  port = map[pin][0];
+  bit = map[pin][1];
+  return true;
+}
+
+void k10PinMode(int pin, const String &mode) {
+  int gpio = k10PinGpio(pin);
+  if (gpio >= 0) {
+    if (mode == "OUTPUT") pinMode(gpio, OUTPUT);
+    else if (mode == "INPUT_PULLUP") pinMode(gpio, INPUT_PULLUP);
+    else if (mode == "INPUT_PULLDOWN") pinMode(gpio, INPUT_PULLDOWN);
+    else pinMode(gpio, INPUT);
+    return;
+  }
+  uint8_t port, bit;
+  if (!k10PinXl(pin, port, bit)) return;
+  uint8_t cfg = k10XlRead(0x06 + port);
+  if (mode == "OUTPUT") cfg &= ~(1 << bit);
+  else cfg |= (1 << bit); // XL9535는 내부 풀업/풀다운 없음
+  k10XlWrite(0x06 + port, cfg);
+}
+
+int k10PinRead(int pin) {
+  int gpio = k10PinGpio(pin);
+  if (gpio >= 0) return digitalRead(gpio) == HIGH ? 1 : 0;
+  uint8_t port, bit;
+  if (!k10PinXl(pin, port, bit)) return 0;
+  return (k10XlRead(0x00 + port) >> bit) & 1;
+}
+
+void k10PinWrite(int pin, int value) {
+  int gpio = k10PinGpio(pin);
+  if (gpio >= 0) {
+    pinMode(gpio, OUTPUT);
+    digitalWrite(gpio, value ? HIGH : LOW);
+    return;
+  }
+  uint8_t port, bit;
+  if (!k10PinXl(pin, port, bit)) return;
+  k10PinMode(pin, "OUTPUT");
+  uint8_t out = k10XlRead(0x02 + port);
+  if (value) out |= (1 << bit); else out &= ~(1 << bit);
+  k10XlWrite(0x02 + port, out);
+}
+
 bool k10ButtonPressed(const String &btn) {
   // 버튼 A: XL9535 P1.4, 버튼 B: P0.2 (눌리면 LOW)
   if (btn == "B") return (k10XlRead(0x00) & 0x04) == 0;
@@ -214,15 +291,22 @@ bool k10ButtonPressed(const String &btn) {
 }
 
 void k10InitHardware() {
-  Wire.begin(47, 48);
+  Wire.begin(47, 48); // SDA=47, SCL=48 (회로도 P20/P19)
   // XL9535 초기화. 설정 레지스터는 1=입력, 0=출력입니다.
-  // 포트0: 백라이트(P0.0)·카메라 리셋(P0.1) 출력, 버튼 B(P0.2) 입력.
-  // 포트1: 앰프 게인(P1.7) 출력, 버튼 A(P1.4) 입력.
-  k10XlWrite(0x06, 0xFC);
-  k10XlWrite(0x07, 0x7F);
+  // 회로도 할당: P0.0=백라이트, P0.1=카메라 리셋, P0.2=버튼 B(P11),
+  // P1.4=버튼 A(P5), P1.7=녹색 사용자 LED. 나머지 비트는 확장핀 P2~P15.
+  // (P1.7은 앰프 게인이 아닙니다. NS4168 CTRL은 3V3 고정입니다.)
+  // 글리치 방지를 위해 출력값을 먼저 쓰고 방향을 설정합니다.
   k10XlWrite(0x02, 0x03); // 백라이트 켜기, 카메라 리셋 해제
-  k10XlWrite(0x03, 0x80); // 스피커 앰프 켜기
-  // SC7A20H 가속도: 100Hz, ±2g, XYZ 활성화
+  k10XlWrite(0x03, 0x80); // 녹색 사용자 LED 켜기
+  k10XlWrite(0x06, 0xFC); // 포트0: P0.0/P0.1만 출력
+  k10XlWrite(0x07, 0x7F); // 포트1: P1.7만 출력
+  // SC7A20H 가속도: BDU(CTRL4)를 먼저 켜고 100Hz, ±2g, XYZ 활성화
+  Wire.beginTransmission(0x19);
+  Wire.write(0x23);
+  Wire.write(0x88);
+  Wire.endTransmission();
+  delay(100);
   Wire.beginTransmission(0x19);
   Wire.write(0x20);
   Wire.write(0x57);
@@ -301,16 +385,45 @@ long k10ReadLight() {
   return (ch1hi << 8) | ch1lo;
 }
 
+// ES7243E 마이크 ADC(I2C 0x11) 초기화. 이 칩은 레지스터 설정 없이는
+// I2S 데이터를 내보내지 않습니다. 시퀀스는 Espressif esp_codec_dev
+// (Apache-2.0)의 ES7243E 드라이버 open+enable 순서를 따릅니다.
+// MCLK(GPIO3)이 먼저 나가야 하므로 I2S 시작 뒤에 호출합니다.
+void k10InitMicCodec() {
+  static const uint8_t seq[][2] = {
+    {0x01, 0x3A}, {0x00, 0x80}, {0xF9, 0x00}, {0x04, 0x02}, {0x04, 0x01},
+    {0xF9, 0x01}, {0x00, 0x1E}, {0x01, 0x00}, {0x02, 0x00}, {0x03, 0x20},
+    {0x04, 0x01}, {0x0D, 0x00}, {0x05, 0x00}, {0x06, 0x03}, {0x07, 0x00},
+    {0x08, 0xFF}, {0x09, 0xCA}, {0x0A, 0x85}, {0x0B, 0x00}, {0x0E, 0xBF},
+    {0x0F, 0x80}, {0x14, 0x0C}, {0x15, 0x0C}, {0x17, 0x02}, {0x18, 0x26},
+    {0x19, 0x77}, {0x1A, 0xF4}, {0x1B, 0x66}, {0x1C, 0x44}, {0x1E, 0x00},
+    {0x1F, 0x0C}, {0x20, 0x1A}, {0x21, 0x1A}, // PGA 게인 +30dB
+    {0x00, 0x80}, {0x01, 0x3A}, {0x16, 0x3F}, {0x16, 0x00},
+    // enable(슬레이브 모드)
+    {0xF9, 0x00}, {0x04, 0x01}, {0x17, 0x01}, {0x20, 0x1A}, {0x21, 0x1A},
+    {0x00, 0x80}, {0x01, 0x3A}, {0x16, 0x3F}, {0x16, 0x00}};
+  for (const auto &reg : seq) {
+    Wire.beginTransmission(0x11);
+    Wire.write(reg[0]);
+    Wire.write(reg[1]);
+    Wire.endTransmission();
+  }
+}
+
 void k10EnsureAudio() {
   if (k10AudioReady) return;
-  // 앰프 게인(P1.7)을 다시 켜 둡니다(다른 초기화가 덮었을 경우 대비).
-  k10XlWrite(0x03, k10XlRead(0x03) | 0x80);
+  // 회로도: NS4168 BCLK=GPIO0, LRCLK=GPIO38, SDATA=GPIO45, CTRL=3V3 고정
+  // (오른쪽 채널 재생, 인에이블 핀 없음). ES7243E MCLK=GPIO3, SDOUT=GPIO39.
   k10I2s.setPins(0, 38, 45, 39, 3); // BCLK, LRCLK, DOUT, DIN, MCLK
   // NS4168은 CTRL 전압으로 정해진 한 채널만 재생합니다. 모노 모드는
   // 왼쪽 슬롯만 나가므로, 좌우 같은 샘플을 보내는 스테레오로 엽니다.
   k10AudioReady = k10I2s.begin(I2S_MODE_STD, 16000, I2S_DATA_BIT_WIDTH_16BIT,
                                  I2S_SLOT_MODE_STEREO);
-  if (!k10AudioReady) Serial.println(F("ERROR:AUDIO_INIT"));
+  if (!k10AudioReady) {
+    Serial.println(F("ERROR:AUDIO_INIT"));
+    return;
+  }
+  k10InitMicCodec(); // MCLK가 나가는 상태에서 코덱 초기화
 }
 
 // 모노 샘플을 좌우 채널로 복제해 I2S로 보냅니다.
@@ -407,9 +520,11 @@ void k10MusicTaskFn(void *) {
 }
 
 // ---- UNIHIKER K10 카메라(GC2145) / TF 카드 / 동작 감지 ----
-// 카메라 핀(DFRobot 커뮤니티 하드웨어 문서/회로도 기준):
-//   D0=8 D1=10 D2=11 D3=9 D4=16 D5=15 D6=18 D7=6
+// 카메라 핀(공식 회로도 DFR0992 V1.0): 센서 D2~D9가 esp_camera의
+// pin_d0~pin_d7에 대응합니다.
+//   D2=8 D3=10 D4=11 D5=9 D6=18 D7=16 D8=15 D9=6
 //   XCLK=7 PCLK=17 VSYNC=4 HREF=5, SCCB SDA=47 SCL=48 (센서 I2C와 공유)
+//   리셋=XL9535 P0.1, PWDN=GND 고정, 전원은 상시 ON
 // TF 카드 SPI(공식 회로도 V1.0의 SPI3 신호에서 해독):
 //   SCLK=GPIO44 MOSI=GPIO42 MISO=GPIO41 CS=GPIO40
 #include <esp_camera.h>
@@ -426,11 +541,19 @@ uint8_t *k10MotionPrev = nullptr; // 80x60 그레이스케일 이전 프레임
 
 bool k10CameraInit() {
   if (k10CamReady) return true;
+  // XL9535 P0.1로 카메라 리셋 펄스(LOW 10ms -> HIGH)를 줍니다.
+  uint8_t out0 = k10XlRead(0x02);
+  k10XlWrite(0x02, out0 & ~0x02);
+  delay(10);
+  k10XlWrite(0x02, out0 | 0x02);
+  delay(10);
   camera_config_t config = {};
   config.ledc_channel = LEDC_CHANNEL_0;
   config.ledc_timer = LEDC_TIMER_0;
+  // pin_d0~d7 = 센서 D2~D9 (회로도: D2=8 D3=10 D4=11 D5=9 D6=18 D7=16
+  // D8=15 D9=6). 기존 코드는 D6/D7/D8 순서가 회전돼 있었습니다.
   config.pin_d0 = 8; config.pin_d1 = 10; config.pin_d2 = 11; config.pin_d3 = 9;
-  config.pin_d4 = 16; config.pin_d5 = 15; config.pin_d6 = 18; config.pin_d7 = 6;
+  config.pin_d4 = 18; config.pin_d5 = 16; config.pin_d6 = 15; config.pin_d7 = 6;
   config.pin_xclk = 7; config.pin_pclk = 17;
   config.pin_vsync = 4; config.pin_href = 5;
   config.pin_sccb_sda = 47; config.pin_sccb_scl = 48;
@@ -625,7 +748,8 @@ int k10SoundLevel() {
   if (count <= 0) return 0;
   double sumSquares = 0;
   for (int i = 0; i < count; i++) {
-    double v = samples[i * 2];
+    // 좌우 마이크 중 큰 쪽을 씁니다(한쪽만 연결된 개체 대비).
+    double v = max(abs(samples[i * 2]), abs(samples[i * 2 + 1]));
     sumSquares += v * v;
   }
   double rms = sqrt(sumSquares / count);
@@ -1757,29 +1881,55 @@ void handleLine(String line) {
   } else if (line.startsWith("ESP32_PIN_MODE:")) {
     int pin = constrain(fieldInt(line, 0), 0, 21);
     String mode = fieldText(line, 1);
+#ifdef SEJONG_K10
+    k10PinMode(pin, mode); // P0~P21 확장 포트 매핑(XL9535 경유 포함)
+#else
     if (mode == "OUTPUT") pinMode(pin, OUTPUT);
     else if (mode == "INPUT_PULLUP") pinMode(pin, INPUT_PULLUP);
     else if (mode == "INPUT_PULLDOWN") pinMode(pin, INPUT_PULLDOWN);
     else pinMode(pin, INPUT);
+#endif
     Serial.println(F("OK:ESP32_PIN_MODE"));
   } else if (line.startsWith("ESP32_DREAD:")) {
     int pin = constrain(fieldInt(line, 0), 0, 21);
     Serial.print(F("SENSOR:ESP32_DREAD_")); Serial.print(pin);
+#ifdef SEJONG_K10
+    Serial.print(F(":")); Serial.println(k10PinRead(pin));
+#else
     Serial.print(F(":")); Serial.println(digitalRead(pin) == HIGH ? 1 : 0);
+#endif
   } else if (line.startsWith("ESP32_AREAD:")) {
     int pin = constrain(fieldInt(line, 0), 0, 21);
     Serial.print(F("SENSOR:ESP32_AREAD_")); Serial.print(pin);
+#ifdef SEJONG_K10
+    // 아날로그는 직접 연결 핀(P0/P1)만 가능합니다.
+    int gpio = k10PinGpio(pin);
+    Serial.print(F(":")); Serial.println(gpio >= 0 ? analogRead(gpio) : 0);
+#else
     Serial.print(F(":")); Serial.println(analogRead(pin));
+#endif
   } else if (line.startsWith("ESP32_DWRITE:")) {
     int pin = constrain(fieldInt(line, 0), 0, 21);
+#ifdef SEJONG_K10
+    k10PinWrite(pin, fieldInt(line, 1));
+#else
     pinMode(pin, OUTPUT);
     digitalWrite(pin, fieldInt(line, 1) ? HIGH : LOW);
+#endif
     Serial.println(F("OK:ESP32_DWRITE"));
   } else if (line.startsWith("ESP32_PWM:")) {
     int pin = constrain(fieldInt(line, 0), 0, 21);
     int value = constrain(fieldInt(line, 1), 0, 1023);
+#ifdef SEJONG_K10
+    int gpio = k10PinGpio(pin);
+    if (gpio >= 0) { // PWM은 직접 연결 핀만 가능
+      ledcAttach(gpio, 5000, 10);
+      ledcWrite(gpio, value);
+    }
+#else
     ledcAttach(pin, 5000, 10);
     ledcWrite(pin, value);
+#endif
     Serial.println(F("OK:ESP32_PWM"));
   } else if (line == "ESP32_MILLIS") {
     Serial.print(F("SENSOR:ESP32_MILLIS:")); Serial.println(millis());
@@ -1938,6 +2088,7 @@ void setup() {
   Serial.begin(115200);
 #ifdef SEJONG_K10
   k10InitHardware();
+  k10EnsureAudio(); // 부팅 시 I2S+마이크 코덱 초기화(공식 SDK begin과 동일)
   k10EnsureScreen();
   k10Tft.setTextSize(2);
   k10Tft.setTextColor(0xFFFF, k10BgColor);
@@ -1974,6 +2125,11 @@ void loop() {
     handleLine(Serial.readStringUntil('\n'));
   }
 #ifdef SEJONG_K10
+  // XL9535 I2C 폴링은 20ms 간격으로 제한합니다. 매 루프 폴링하면
+  // 카메라 SCCB/센서와 같은 I2C 버스를 점유해 서로 방해합니다.
+  static uint32_t lastPoll = 0;
+  if (millis() - lastPoll < 20) return;
+  lastPoll = millis();
   bool a = k10ButtonPressed("A");
   bool b = k10ButtonPressed("B");
 #else
