@@ -125,13 +125,13 @@ void showLeds() {
 #else
   // WS2812 신호를 직접 만듭니다. RMT 기반 라이브러리는 보드/코어 조합에 따라
   // 신호가 나가지 않는 경우가 있어, 사이클 카운터로 타이밍을 맞춥니다.
-  // GRB 순서, 800kHz: 1비트 = 높음 0.70us/낮음 0.60us,
-  // 0비트 = 높음 0.35us/낮음 0.80us (WS2812B 허용 범위 안).
+  // GRB 순서, 800kHz: 1비트 = 높음 0.80us/낮음 0.45us,
+  // 0비트 = 높음 0.40us/낮음 0.85us (WS2812B 규격 중앙값).
   const uint32_t cpuMHz = getCpuFrequencyMhz();
-  const uint32_t t1h = cpuMHz * 70 / 100;
-  const uint32_t t1l = cpuMHz * 60 / 100;
-  const uint32_t t0h = cpuMHz * 35 / 100;
-  const uint32_t t0l = cpuMHz * 80 / 100;
+  const uint32_t t1h = cpuMHz * 80 / 100;
+  const uint32_t t1l = cpuMHz * 45 / 100;
+  const uint32_t t0h = cpuMHz * 40 / 100;
+  const uint32_t t0l = cpuMHz * 85 / 100;
   const uint32_t scale = map(ledBrightness, 0, 9, 0, 255);
   uint8_t bytes[LED_COUNT * 3];
   for (int i = 0; i < LED_COUNT; i++) {
@@ -140,6 +140,7 @@ void showLeds() {
     bytes[i * 3 + 2] = (uint8_t)((ledColors[i] & 0xFF) * scale / 255);         // B
   }
   gpio_set_direction((gpio_num_t)LED_PIN, GPIO_MODE_OUTPUT);
+  gpio_set_drive_capability((gpio_num_t)LED_PIN, GPIO_DRIVE_CAP_3);
   gpio_set_level((gpio_num_t)LED_PIN, 0);
   delayMicroseconds(300); // 래치(리셋) 구간
   portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
@@ -147,11 +148,11 @@ void showLeds() {
   for (int i = 0; i < LED_COUNT * 3; i++) {
     for (int bit = 7; bit >= 0; bit--) {
       const bool one = (bytes[i] >> bit) & 1;
-      uint32_t start = esp_cpu_get_cycle_count();
       gpio_set_level((gpio_num_t)LED_PIN, 1);
+      uint32_t start = esp_cpu_get_cycle_count();
       while (esp_cpu_get_cycle_count() - start < (one ? t1h : t0h)) {}
-      start = esp_cpu_get_cycle_count();
       gpio_set_level((gpio_num_t)LED_PIN, 0);
+      start = esp_cpu_get_cycle_count();
       while (esp_cpu_get_cycle_count() - start < (one ? t1l : t0l)) {}
     }
   }
@@ -214,11 +215,11 @@ bool k10ButtonPressed(const String &btn) {
 
 void k10InitHardware() {
   Wire.begin(47, 48);
-  // XL9535 초기화(DFRobot 커뮤니티 K10 하드웨어 문서의 PMIC 초기화 순서):
-  // 포트0은 버튼 B(P0.2)만 입력, 나머지는 출력(백라이트 P0.0, 카메라 리셋
-  // P0.1 포함). 포트1은 앰프 게인(P1.7) 출력, 버튼 A(P1.4) 입력.
-  k10XlWrite(0x06, 0xFA);
-  k10XlWrite(0x07, 0x6F);
+  // XL9535 초기화. 설정 레지스터는 1=입력, 0=출력입니다.
+  // 포트0: 백라이트(P0.0)·카메라 리셋(P0.1) 출력, 버튼 B(P0.2) 입력.
+  // 포트1: 앰프 게인(P1.7) 출력, 버튼 A(P1.4) 입력.
+  k10XlWrite(0x06, 0xFC);
+  k10XlWrite(0x07, 0x7F);
   k10XlWrite(0x02, 0x03); // 백라이트 켜기, 카메라 리셋 해제
   k10XlWrite(0x03, 0x80); // 스피커 앰프 켜기
   // SC7A20H 가속도: 100Hz, ±2g, XYZ 활성화
@@ -302,9 +303,28 @@ long k10ReadLight() {
 
 void k10EnsureAudio() {
   if (k10AudioReady) return;
+  // 앰프 게인(P1.7)을 다시 켜 둡니다(다른 초기화가 덮었을 경우 대비).
+  k10XlWrite(0x03, k10XlRead(0x03) | 0x80);
   k10I2s.setPins(0, 38, 45, 39, 3); // BCLK, LRCLK, DOUT, DIN, MCLK
+  // NS4168은 CTRL 전압으로 정해진 한 채널만 재생합니다. 모노 모드는
+  // 왼쪽 슬롯만 나가므로, 좌우 같은 샘플을 보내는 스테레오로 엽니다.
   k10AudioReady = k10I2s.begin(I2S_MODE_STD, 16000, I2S_DATA_BIT_WIDTH_16BIT,
-                                 I2S_SLOT_MODE_MONO);
+                                 I2S_SLOT_MODE_STEREO);
+  if (!k10AudioReady) Serial.println(F("ERROR:AUDIO_INIT"));
+}
+
+// 모노 샘플을 좌우 채널로 복제해 I2S로 보냅니다.
+void k10WriteMono(const int16_t *samples, int count) {
+  int16_t stereo[256];
+  for (int done = 0; done < count;) {
+    int chunk = min(128, count - done);
+    for (int i = 0; i < chunk; i++) {
+      stereo[i * 2] = samples[done + i];
+      stereo[i * 2 + 1] = samples[done + i];
+    }
+    k10I2s.write((const uint8_t *)stereo, chunk * 2 * sizeof(int16_t));
+    done += chunk;
+  }
 }
 
 void k10PlayTone(float freq, int durationMs) {
@@ -319,9 +339,9 @@ void k10PlayTone(float freq, int durationMs) {
       float phase = 2.0 * PI * freq * (done + i) / sampleRate;
       // 끝부분 페이드로 클릭음 감소
       float fade = min(1.0f, (total - done - i) / 800.0f);
-      buffer[i] = (int16_t)(sin(phase) * 6000 * fade);
+      buffer[i] = (int16_t)(sin(phase) * 12000 * fade);
     }
-    k10I2s.write((const uint8_t *)buffer, chunk * sizeof(int16_t));
+    k10WriteMono(buffer, chunk);
     done += chunk;
   }
 }
@@ -416,12 +436,12 @@ bool k10CameraInit() {
   config.pin_sccb_sda = 47; config.pin_sccb_scl = 48;
   config.pin_pwdn = -1; config.pin_reset = -1;
   config.xclk_freq_hz = 20000000;
-  config.pixel_format = PIXFORMAT_JPEG;
+  // GC2145는 하드웨어 JPEG를 지원하지 않으므로 RGB565로 캡처합니다.
+  config.pixel_format = PIXFORMAT_RGB565;
   config.frame_size = FRAMESIZE_QVGA;
-  config.jpeg_quality = 12;
-  config.fb_count = 1;
+  config.fb_count = 2;
   config.fb_location = psramFound() ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM;
-  config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
+  config.grab_mode = CAMERA_GRAB_LATEST;
   k10CamReady = esp_camera_init(&config) == ESP_OK;
   if (k10CamReady) {
     sensor_t *s = esp_camera_sensor_get();
@@ -537,15 +557,27 @@ bool k10DrawImageFile(const String &path, int x0, int y0) {
 }
 
 void k10CamTaskFn(void *) {
+  uint16_t *line = (uint16_t *)malloc(320 * sizeof(uint16_t));
   while (k10CamShow) {
     if (!k10CameraInit()) break;
     camera_fb_t *fb = esp_camera_fb_get();
-    if (fb) {
-      k10DrawJpeg(fb->buf, fb->len, 0, 40);
-      esp_camera_fb_return(fb);
+    if (fb && line && fb->format == PIXFORMAT_RGB565) {
+      // 카메라 RGB565는 빅엔디언 바이트 순서라 TFT용으로 스왑합니다.
+      int drawW = min((int)fb->width, (int)k10Tft.width());
+      int drawH = min((int)fb->height, (int)k10Tft.height() - 40);
+      const uint16_t *pixels = (const uint16_t *)fb->buf;
+      for (int y = 0; y < drawH; y++) {
+        for (int x = 0; x < drawW; x++) {
+          uint16_t c = pixels[y * fb->width + x];
+          line[x] = (c << 8) | (c >> 8);
+        }
+        k10Tft.drawRGBBitmap(0, 40 + y, line, drawW, 1);
+      }
     }
+    if (fb) esp_camera_fb_return(fb);
     delay(30);
   }
+  free(line);
   k10CamTask = nullptr;
   vTaskDelete(nullptr);
 }
@@ -555,31 +587,28 @@ int k10MotionDetected() {
   if (!k10CameraInit()) return 0;
   camera_fb_t *fb = esp_camera_fb_get();
   if (!fb) return 0;
-  int w = 0, h = 0;
-  bool sizeOk = k10JpegSize(fb->buf, fb->len, w, h);
-  uint8_t *rgb = sizeOk ? (uint8_t *)ps_malloc(w * h * 2) : nullptr;
-  if (!rgb && sizeOk) rgb = (uint8_t *)malloc(w * h * 2);
-  if (!rgb || !jpg2rgb565_bounded(fb->buf, fb->len, rgb, w * h * 2, JPG_SCALE_NONE)) {
-    free(rgb);
+  if (fb->format != PIXFORMAT_RGB565) {
     esp_camera_fb_return(fb);
     return 0;
   }
-  esp_camera_fb_return(fb);
+  int w = fb->width, h = fb->height;
+  uint8_t *rgb = fb->buf; // RGB565 프레임 그대로 사용(빅엔디언)
   const int gw = 80, gh = 60;
   if (!k10MotionPrev) k10MotionPrev = (uint8_t *)malloc(gw * gh);
-  if (!k10MotionPrev) { free(rgb); return 0; }
+  if (!k10MotionPrev) { esp_camera_fb_return(fb); return 0; }
   long changed = 0;
   bool first = k10MotionPrev[0] == 0 && k10MotionPrev[gw * gh - 1] == 0;
   for (int y = 0; y < gh; y++) {
     for (int x = 0; x < gw; x++) {
-      uint16_t c = ((const uint16_t *)rgb)[(y * h / gh) * w + (x * w / gw)];
+      uint16_t raw = ((const uint16_t *)rgb)[(y * h / gh) * w + (x * w / gw)];
+      uint16_t c = (raw << 8) | (raw >> 8);
       uint8_t gray = (uint8_t)((((c >> 11) & 0x1F) * 8 + ((c >> 5) & 0x3F) * 4 + (c & 0x1F) * 8) / 3);
       int idx = y * gw + x;
       if (!first && abs(gray - k10MotionPrev[idx]) > 30) changed++;
       k10MotionPrev[idx] = gray;
     }
   }
-  free(rgb);
+  esp_camera_fb_return(fb);
   if (first) return 0;
   // 민감도 0(둔감)~100(민감): 바뀐 픽셀 비율 기준 10%~0.5%
   float threshold = 0.10f - (k10MotionSens / 100.0f) * 0.095f;
@@ -592,10 +621,13 @@ int k10SoundLevel() {
   if (!k10AudioReady) return 0;
   int16_t samples[512];
   size_t bytes = k10I2s.readBytes((char *)samples, sizeof(samples));
-  int count = bytes / sizeof(int16_t);
+  int count = bytes / (2 * sizeof(int16_t)); // 스테레오 프레임 수
   if (count <= 0) return 0;
   double sumSquares = 0;
-  for (int i = 0; i < count; i++) sumSquares += (double)samples[i] * samples[i];
+  for (int i = 0; i < count; i++) {
+    double v = samples[i * 2];
+    sumSquares += v * v;
+  }
   double rms = sqrt(sumSquares / count);
   double db = 20.0 * log10(rms + 1.0);
   return constrain((int)((db - 30.0) * 2.0), 0, 100);
@@ -632,7 +664,7 @@ void k10TfAudioTaskFn(void *) {
             }
           }
           if (outCount > 0 && k10AudioReady) {
-            k10I2s.write((const uint8_t *)out, outCount * sizeof(int16_t));
+            k10WriteMono(out, outCount);
           }
         }
       }
@@ -672,12 +704,15 @@ bool k10RecordToTf(const String &path, int seconds) {
   memcpy(header + 40, &dataBytes, 4);
   file.write(header, 44);
   int16_t samples[512];
+  int16_t mono[256];
   uint32_t written = 0;
   while (written < dataBytes) {
     size_t bytes = k10I2s.readBytes((char *)samples, sizeof(samples));
     if (bytes == 0) break;
-    uint32_t chunk = min((uint32_t)bytes, dataBytes - written);
-    file.write((const uint8_t *)samples, chunk);
+    int frames = bytes / (2 * sizeof(int16_t));
+    for (int i = 0; i < frames; i++) mono[i] = samples[i * 2];
+    uint32_t chunk = min((uint32_t)(frames * sizeof(int16_t)), dataBytes - written);
+    file.write((const uint8_t *)mono, chunk);
     written += chunk;
   }
   file.close();
@@ -778,10 +813,26 @@ bool handleK10Screen(const String &line) {
     if (!k10CameraInit() || !k10SdInit()) return false;
     camera_fb_t *fb = esp_camera_fb_get();
     if (!fb) return false;
-    File file = SD.open(k10SdPath(fieldRest(line, 0)), FILE_WRITE);
-    bool ok = file && file.write(fb->buf, fb->len) == fb->len;
-    if (file) file.close();
+    String path = fieldRest(line, 0);
+    String lower = path;
+    lower.toLowerCase();
+    // GC2145는 JPEG 하드웨어 인코딩이 없어 소프트웨어로 변환합니다.
+    uint8_t *encoded = nullptr;
+    size_t encodedLen = 0;
+    bool encodedOk;
+    if (lower.endsWith(".bmp")) {
+      encodedOk = frame2bmp(fb, &encoded, &encodedLen);
+    } else {
+      encodedOk = fmt2jpg(fb->buf, fb->len, fb->width, fb->height,
+                           fb->format, 80, &encoded, &encodedLen);
+      if (!encodedOk) encodedOk = frame2bmp(fb, &encoded, &encodedLen);
+    }
     esp_camera_fb_return(fb);
+    if (!encodedOk || !encoded) { free(encoded); return false; }
+    File file = SD.open(k10SdPath(path), FILE_WRITE);
+    bool ok = file && file.write(encoded, encodedLen) == encodedLen;
+    if (file) file.close();
+    free(encoded);
     if (!ok) return false;
   } else if (line.startsWith("ESP32_SCREEN_TF_IMAGE:")) {
     if (!k10DrawImageFile(fieldText(line, 0), fieldInt(line, 1), fieldInt(line, 2))) {
@@ -821,7 +872,7 @@ bool handleK10Audio(const String &line) {
     k10MusicName = fieldRest(line, 0);
     k10MusicStop = false;
     if (!k10MusicTask) {
-      xTaskCreate(k10MusicTaskFn, "k10music", 4096, nullptr, 1, &k10MusicTask);
+      xTaskCreate(k10MusicTaskFn, "k10music", 8192, nullptr, 1, &k10MusicTask);
     }
     Serial.println(F("OK:ESP32_MUSIC"));
     return true;
