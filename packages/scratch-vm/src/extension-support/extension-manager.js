@@ -31,6 +31,7 @@ const builtinExtensions = {
     sejongMicrobit: () => require('../extensions/sejonglab_microbit'),
     sejongHuskyLens: () => require('../extensions/sejonglab_huskylens'),
     sejongJson: () => require('../extensions/sejonglab_json'),
+    sejongApi: () => require('../extensions/sejonglab_api'),
     // Legacy ID from the first SejongLab board extension; same blocks.
     sejongEsp32: () => require('../extensions/sejonglab_arduino')
 };

@@ -57,6 +57,8 @@ import sejongHuskyLensIconURL from './sejongHuskyLens/sejong-huskylens.svg';
 import sejongHuskyLensInsetIconURL from './sejongHuskyLens/sejong-huskylens-small.svg';
 import sejongJsonIconURL from './sejongJson/sejong-json.svg';
 import sejongJsonInsetIconURL from './sejongJson/sejong-json-small.svg';
+import sejongApiIconURL from './sejongApi/sejong-api.svg';
+import sejongApiInsetIconURL from './sejongApi/sejong-api-small.svg';
 import faceSensingInsetIconURL from './faceSensing/faceSensing-small.svg';
 
 export default [
@@ -106,6 +108,15 @@ export default [
         iconURL: sejongJsonIconURL,
         insetIconURL: sejongJsonInsetIconURL,
         description: 'JSON 텍스트에서 문자열·숫자·길이를 읽어 오는 블록이에요.',
+        featured: true
+    },
+    {
+        name: '세종랩 API',
+        extensionId: 'sejongApi',
+        iconURL: sejongApiIconURL,
+        insetIconURL: sejongApiInsetIconURL,
+        description: '날씨 같은 외부 API 데이터를 가져와 JSON 블록으로 읽고 장치 화면에 표시해요. ' +
+            '브라우저 접근(CORS)을 허용하지 않는 API는 가져올 수 없어요.',
         featured: true
     },
     {
