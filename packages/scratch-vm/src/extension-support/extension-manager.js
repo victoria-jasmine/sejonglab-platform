@@ -25,7 +25,9 @@ const builtinExtensions = {
     boost: () => require('../extensions/scratch3_boost'),
     gdxfor: () => require('../extensions/scratch3_gdx_for'),
     faceSensing: () => require('../extensions/scratch3_face_sensing'),
-    sejongEsp32: () => require('../extensions/sejonglab_esp32')
+    sejongArduino: () => require('../extensions/sejonglab_arduino'),
+    // Legacy ID from the first SejongLab board extension; same blocks.
+    sejongEsp32: () => require('../extensions/sejonglab_arduino')
 };
 
 /**

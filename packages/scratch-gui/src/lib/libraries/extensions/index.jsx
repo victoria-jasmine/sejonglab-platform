@@ -53,11 +53,11 @@ import faceSensingInsetIconURL from './faceSensing/faceSensing-small.svg';
 
 export default [
     {
-        name: '세종랩 ESP32',
-        extensionId: 'sejongEsp32',
+        name: '세종랩 아두이노',
+        extensionId: 'sejongArduino',
         iconURL: sejongEsp32IconURL,
         insetIconURL: sejongEsp32InsetIconURL,
-        description: 'ESP32·아두이노 보드를 웹시리얼로 연결해 제어해요.',
+        description: '아두이노 보드를 웹시리얼로 연결해 LCD·센서·모터를 제어해요.',
         featured: true
     },
     {

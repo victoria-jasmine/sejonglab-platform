@@ -1,0 +1,98 @@
+.device-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0 0.25rem;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid rgba(255, 255, 255, 0.65);
+    border-radius: 0.35rem;
+    background: transparent;
+    color: #fff;
+    font-size: 0.8125rem;
+    font-weight: bold;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.device-button:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.device-button-connected {
+    background: #0fbd8c;
+    border-color: #0fbd8c;
+}
+
+.serial-panel {
+    margin-top: 0.5rem;
+    padding: 0.5rem;
+    border: 1px solid #d9e3f2;
+    border-radius: 0.5rem;
+    background: #fff;
+    font-size: 0.8125rem;
+}
+
+.serial-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.serial-row + .serial-row {
+    margin-top: 0.4rem;
+}
+
+.serial-label {
+    flex: 0 0 auto;
+    font-weight: bold;
+    color: #575e75;
+}
+
+.serial-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid #d9e3f2;
+    border-radius: 0.35rem;
+}
+
+.serial-send-button {
+    flex: 0 0 auto;
+    padding: 0.3rem 0.8rem;
+    border: none;
+    border-radius: 0.35rem;
+    background: #0fbd8c;
+    color: #fff;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.serial-send-button:disabled {
+    background: #c3ccd9;
+    cursor: default;
+}
+
+.serial-clear-button {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding: 0.15rem 0.5rem;
+    border: 1px solid #d9e3f2;
+    border-radius: 0.35rem;
+    background: #fff;
+    color: #575e75;
+    cursor: pointer;
+}
+
+.serial-output {
+    margin-top: 0.4rem;
+    max-height: 5.5rem;
+    overflow-y: auto;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid #eef2f8;
+    border-radius: 0.35rem;
+    background: #f7f9fc;
+    color: #575e75;
+    font-family: monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
