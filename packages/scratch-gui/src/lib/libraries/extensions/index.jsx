@@ -49,14 +49,20 @@ import gdxforConnectionSmallIconURL from './gdxfor/gdxfor-small.svg';
 import faceSensingIconURL from './faceSensing/faceSensing.png';
 import sejongEsp32IconURL from './sejongEsp32/sejong-esp32.svg';
 import sejongEsp32InsetIconURL from './sejongEsp32/sejong-esp32-small.svg';
+import sejongArduinoIconURL from './sejongArduino/sejong-arduino.svg';
+import sejongArduinoInsetIconURL from './sejongArduino/sejong-arduino-small.svg';
+import sejongHuskyLensIconURL from './sejongHuskyLens/sejong-huskylens.svg';
+import sejongHuskyLensInsetIconURL from './sejongHuskyLens/sejong-huskylens-small.svg';
+import sejongJsonIconURL from './sejongJson/sejong-json.svg';
+import sejongJsonInsetIconURL from './sejongJson/sejong-json-small.svg';
 import faceSensingInsetIconURL from './faceSensing/faceSensing-small.svg';
 
 export default [
     {
         name: '세종랩 아두이노',
         extensionId: 'sejongArduino',
-        iconURL: sejongEsp32IconURL,
-        insetIconURL: sejongEsp32InsetIconURL,
+        iconURL: sejongArduinoIconURL,
+        insetIconURL: sejongArduinoInsetIconURL,
         description: '아두이노 보드를 웹시리얼로 연결해 LCD·센서·모터를 제어해요.',
         featured: true
     },
@@ -65,7 +71,7 @@ export default [
         extensionId: 'sejongEsp32S3',
         iconURL: sejongEsp32IconURL,
         insetIconURL: sejongEsp32InsetIconURL,
-        description: 'ESP32-S3 보드를 웹시리얼로 연결해 화면·센서·LED·AI 블록을 사용해요.',
+        description: 'ESP32-S3·UNIHIKER K10·카메라 보드를 웹시리얼로 연결해 화면·센서·LED·AI 블록을 사용해요. 펌웨어는 보드별로 골라 올려요.',
         featured: true
     },
     {
@@ -79,16 +85,16 @@ export default [
     {
         name: '세종랩 허스키렌즈',
         extensionId: 'sejongHuskyLens',
-        iconURL: sejongEsp32IconURL,
-        insetIconURL: sejongEsp32InsetIconURL,
+        iconURL: sejongHuskyLensIconURL,
+        insetIconURL: sejongHuskyLensInsetIconURL,
         description: '아두이노·ESP32 보드에 연결한 허스키렌즈 AI 카메라를 블록으로 제어해요.',
         featured: true
     },
     {
         name: '세종랩 JSON',
         extensionId: 'sejongJson',
-        iconURL: sejongEsp32IconURL,
-        insetIconURL: sejongEsp32InsetIconURL,
+        iconURL: sejongJsonIconURL,
+        insetIconURL: sejongJsonInsetIconURL,
         description: 'JSON 텍스트에서 문자열·숫자·길이를 읽어 오는 블록이에요.',
         featured: true
     },

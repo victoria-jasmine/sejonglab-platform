@@ -45,8 +45,12 @@ const FirmwarePanel = () => {
         }
     }, []);
 
-    const flashEsp32 = useCallback(async port => {
-        const firmwareModule = await import('./firmware/esp32s3-firmware.js');
+    const flashEsp32 = useCallback(async (port, variant) => {
+        const firmwareModule = variant === 'k10' ?
+            await import('./firmware/k10-firmware.js') :
+            (variant === 'esp32s3cam' ?
+                await import('./firmware/esp32s3cam-firmware.js') :
+                await import('./firmware/esp32s3-firmware.js'));
         const firmware = firmwareModule.default || firmwareModule;
         const fileArray = firmware.images.map(image => ({
             data: base64ToBytes(image.data),
@@ -85,10 +89,12 @@ const FirmwarePanel = () => {
                 await flashUno(port);
                 setMessage('아두이노 우노 펌웨어 업로드 완료! 이제 "장치 추가"로 연결해 보세요.');
             } else {
-                const {chip, resetOk} = await flashEsp32(port);
+                const {chip, resetOk} = await flashEsp32(port, board);
+                const boardName = board === 'k10' ? 'UNIHIKER K10' :
+                    (board === 'esp32s3cam' ? 'ESP32-S3 카메라 보드' : 'ESP32-S3');
                 const resetHint = resetOk ? '' :
                     ' 보드가 자동으로 다시 시작되지 않으면 리셋(EN) 버튼을 누르거나 USB를 뽑았다 다시 꽂아 주세요.';
-                setMessage(`ESP32-S3 펌웨어 업로드 완료! (${chip})${resetHint} 이제 "장치 추가"로 연결해 보세요.`);
+                setMessage(`${boardName} 펌웨어 업로드 완료! (${chip})${resetHint} 이제 "장치 추가"로 연결해 보세요.`);
             }
             setProgress(100);
             setStatus('done');
@@ -98,8 +104,8 @@ const FirmwarePanel = () => {
                 setMessage('포트를 선택하지 않았어요. 보드를 USB로 연결한 뒤 다시 시도해 주세요. ' +
                     '포트가 보이지 않으면 USB 드라이버(CH340/CP210x) 설치가 필요할 수 있어요.');
             } else {
-                const bootHint = board === 'esp32s3' ?
-                    ' ESP32-S3는 BOOT 버튼을 누른 채로 업로드를 시작해야 할 때가 있어요.' : '';
+                const bootHint = board === 'uno' ? '' :
+                    ' ESP32-S3 계열은 BOOT 버튼을 누른 채로 업로드를 시작해야 할 때가 있어요.';
                 setMessage(`업로드에 실패했어요: ${(error && error.message) || error} ` +
                     `보드 종류와 포트를 확인하고 다시 시도해 주세요.${bootHint}`);
             }
@@ -112,6 +118,8 @@ const FirmwarePanel = () => {
     const handleClose = useCallback(() => setOpen(false), []);
     const handleSelectUno = useCallback(() => setBoard('uno'), []);
     const handleSelectEsp32 = useCallback(() => setBoard('esp32s3'), []);
+    const handleSelectK10 = useCallback(() => setBoard('k10'), []);
+    const handleSelectEsp32Cam = useCallback(() => setBoard('esp32s3cam'), []);
     const handleSelectMicrobit = useCallback(() => setBoard('microbit'), []);
 
     const handleDownloadMicrobit = useCallback(async () => {
@@ -180,6 +188,26 @@ const FirmwarePanel = () => {
                             <input
                                 type="radio"
                                 name="sejong-firmware-board"
+                                checked={board === 'k10'}
+                                onChange={handleSelectK10}
+                                disabled={flashing}
+                            />
+                            {'UNIHIKER K10'}
+                        </label>
+                        <label className={styles.checkLabel}>
+                            <input
+                                type="radio"
+                                name="sejong-firmware-board"
+                                checked={board === 'esp32s3cam'}
+                                onChange={handleSelectEsp32Cam}
+                                disabled={flashing}
+                            />
+                            {'ESP32-S3 카메라 보드'}
+                        </label>
+                        <label className={styles.checkLabel}>
+                            <input
+                                type="radio"
+                                name="sejong-firmware-board"
                                 checked={board === 'microbit'}
                                 onChange={handleSelectMicrobit}
                                 disabled={flashing}
@@ -202,10 +230,13 @@ const FirmwarePanel = () => {
                             <li>{'완료되면 "장치 추가" 버튼으로 보드를 연결해요.'}</li>
                         </ol>
                     )}
-                    {board === 'esp32s3' && (
+                    {(board === 'esp32s3' || board === 'k10' || board === 'esp32s3cam') && (
                         <p className={styles.hintText}>
-                            {'ESP32-S3 보드에 따라 BOOT 버튼을 누른 채로 업로드를 시작해야 할 수 있어요. ' +
-                                '실패하면 BOOT 버튼을 누른 상태로 다시 시도해 보세요.'}
+                            {'블록 확장은 "세종랩 ESP32-S3" 하나로 공용하고, 펌웨어만 보드별로 골라 올립니다. ' +
+                                'UNIHIKER K10은 화면·센서·스피커가 동작하는 전용 펌웨어를, ' +
+                                '카메라 보드는 대표 핀맵(ESP32-S3-CAM 계열) 펌웨어를 사용해요. ' +
+                                '카메라 핀이 다른 보드는 동작하지 않을 수 있습니다. ' +
+                                '보드에 따라 BOOT 버튼을 누른 채로 업로드를 시작해야 할 수 있어요.'}
                         </p>
                     )}
                     <p className={styles.hintText}>

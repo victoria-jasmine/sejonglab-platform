@@ -1,4 +1,7 @@
-// 세종랩 ESP32-S3 펌웨어 (일반 ESP32-S3-WROOM-1 개발보드 기준)
+// 세종랩 ESP32-S3 펌웨어 (일반 ESP32-S3-WROOM-1 개발보드 / UNIHIKER K10)
+// K10 빌드는 firmware/sejonglab_k10/sejonglab_k10.ino 가 SEJONG_K10을 정의하고
+// 이 파일을 포함합니다. K10에서는 화면·RGB LED·버튼·온습도/조도/가속도 센서·
+// 스피커 음표/음악이 실제로 동작합니다. 카메라/AI/음성/TF카드는 UNSUPPORTED 응답.
 // 세종랩 플랫폼 '세종랩 ESP32-S3' 확장과 시리얼 패널이 사용하는 프로토콜을 구현합니다.
 // 통신: USB 시리얼 115200 baud, 명령은 줄바꿈으로 종료.
 // 응답: SENSOR:<키>:<숫자> / VALUE:<키>:<문자열> / EVENT:<키>:<값> / UNSUPPORTED:<명령>
@@ -10,14 +13,16 @@
 //   온도(내장 온도센서), 주변광/가속도(센서 없으면 0 응답),
 //   텍스트 코딩 Python 전송(PY_BEGIN/PY:/PY_END, print() 줄 되돌려주기)
 //
-// 보드별 하드웨어가 필요한 기능은 __has_include 조건부로만 활성화되고,
-// 없으면 UNSUPPORTED:<명령> 을 응답합니다. UNIHIKER K10 같은 일체형 보드에서
-// 아래 라이브러리와 핀 설정을 보드에 맞게 채워 넣어야 합니다.
-//   화면(TFT): TFT_eSPI 또는 Arduino_GFX (보드별 드라이버/핀 설정 필요)
-//   카메라/AI(얼굴·QR·동작): esp32-camera + 보드 카메라 핀맵, AI 모델 라이브러리
-//   오디오/음성 인식/합성: I2S 마이크·스피커 + 음성 라이브러리
-//   TF 카드: SD/SD_MMC + 카드 슬롯 핀 설정
-//   가속도/자세: IMU 센서(예: MPU6050) 라이브러리
+// 일반 보드에서 하드웨어가 없는 기능은 UNSUPPORTED:<명령> 을 응답합니다.
+// UNIHIKER K10 빌드(SEJONG_K10) 필요 라이브러리:
+//   Adafruit NeoPixel, Adafruit ILI9341, Adafruit GFX Library, QRCode
+// K10 핀맵(DFRobot 위키/커뮤니티 하드웨어 문서 기준):
+//   LCD ILI9341 240x320 SPI: SCLK=12 MOSI=21 DC=13 CS=14, 백라이트는
+//   XL9535(I2C 0x20) P0.0, 버튼 B=P0.2, 버튼 A=P1.4 (눌리면 LOW)
+//   RGB LED WS2812 x3: GPIO46 / I2C SDA=47 SCL=48
+//   AHT20 온습도 0x38, LTR303ALS 조도 0x29, SC7A20H 가속도 0x19
+//   스피커 I2S(NS4168): BCLK=0 LRCLK=38 DOUT=45 MCLK=3, 마이크 DIN=39
+//   카메라 GC2145(DVP), TF카드 슬롯은 아직 미지원(UNSUPPORTED)
 // 설치: Arduino IDE > 스케치 > 라이브러리 포함하기 > 라이브러리 관리에서 검색 후 설치.
 // 보드 설정: ESP32S3 Dev Module, USB CDC On Boot: Enabled.
 
@@ -37,9 +42,22 @@
 #define SEJONG_HAS_CAMERA 1
 #endif
 
-const int BUTTON_A_PIN = 0;   // BOOT 버튼
+#ifdef SEJONG_K10
+#include <SPI.h>
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_ILI9341.h>
+#include "sejong_qrcode.h" // ESP-IDF qrcode.h와 이름 충돌 방지용 내장본(MIT)
+#include <ESP_I2S.h>
+#endif
+
+const int BUTTON_A_PIN = 0;   // BOOT 버튼 (K10 버튼 A/B는 XL9535 경유)
 const int BUTTON_B_PIN = 14;
+#ifdef SEJONG_K10
+const int LED_PIN = 46;       // K10 WS2812 RGB LED x3
+#else
 const int LED_PIN = 48;       // 많은 S3 개발보드의 내장 RGB LED
+#endif
 const int LED_COUNT = 3;
 int ledBrightness = 9;
 uint32_t ledColors[LED_COUNT] = {0, 0, 0};
@@ -50,6 +68,8 @@ String serial1Buffer = "";
 #ifdef SEJONG_HAS_NEOPIXEL
 Adafruit_NeoPixel ledStrip(LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
 #endif
+
+void handleLine(String line);
 
 int fieldInt(const String &line, int index) {
   int start = 0;
@@ -116,6 +136,375 @@ bool isAiAudioCommand(const String &line) {
          line.startsWith("ESP32_AUDIO_");
 }
 
+
+#ifdef SEJONG_K10
+// ---- UNIHIKER K10 하드웨어 ----
+Adafruit_ILI9341 k10Tft(14, 13, 21, 12, -1, -1); // CS, DC, MOSI, SCLK
+bool k10ScreenReady = false;
+uint16_t k10BgColor = 0x0000;
+int k10LineWidth = 1;
+I2SClass k10I2s;
+bool k10AudioReady = false;
+volatile bool k10MusicStop = false;
+TaskHandle_t k10MusicTask = nullptr;
+
+uint8_t k10XlRead(uint8_t reg) {
+  Wire.beginTransmission(0x20);
+  Wire.write(reg);
+  Wire.endTransmission(false);
+  Wire.requestFrom(0x20, 1);
+  return Wire.available() ? Wire.read() : 0xFF;
+}
+
+void k10XlWrite(uint8_t reg, uint8_t value) {
+  Wire.beginTransmission(0x20);
+  Wire.write(reg);
+  Wire.write(value);
+  Wire.endTransmission();
+}
+
+bool k10ButtonPressed(const String &btn) {
+  // 버튼 A: XL9535 P1.4, 버튼 B: P0.2 (눌리면 LOW)
+  if (btn == "B") return (k10XlRead(0x00) & 0x04) == 0;
+  return (k10XlRead(0x01) & 0x10) == 0;
+}
+
+void k10InitHardware() {
+  Wire.begin(47, 48);
+  // XL9535: P0.0(백라이트) 출력, 나머지는 입력. P0.1(카메라 리셋)은 HIGH 유지.
+  k10XlWrite(0x06, 0xFC);
+  k10XlWrite(0x07, 0xFF);
+  k10XlWrite(0x02, 0x03);
+  // SC7A20H 가속도: 100Hz, ±2g, XYZ 활성화
+  Wire.beginTransmission(0x19);
+  Wire.write(0x20);
+  Wire.write(0x57);
+  Wire.endTransmission();
+  // LTR303ALS 조도: 활성 모드
+  Wire.beginTransmission(0x29);
+  Wire.write(0x80);
+  Wire.write(0x01);
+  Wire.endTransmission();
+  // AHT20 초기화
+  Wire.beginTransmission(0x38);
+  Wire.write(0xBE);
+  Wire.write(0x08);
+  Wire.write(0x00);
+  Wire.endTransmission();
+}
+
+uint16_t k10Color565(uint32_t rgb) {
+  return k10Tft.color565((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+}
+
+void k10EnsureScreen() {
+  if (k10ScreenReady) return;
+  k10Tft.begin(40000000);
+  k10Tft.setRotation(2);
+  k10Tft.fillScreen(k10BgColor);
+  k10ScreenReady = true;
+}
+
+bool k10ReadAccel(float &x, float &y, float &z) {
+  Wire.beginTransmission(0x19);
+  Wire.write(0x28 | 0x80);
+  if (Wire.endTransmission(false) != 0) return false;
+  Wire.requestFrom(0x19, 6);
+  if (Wire.available() < 6) return false;
+  int16_t raw[3];
+  for (int i = 0; i < 3; i++) {
+    uint8_t lo = Wire.read();
+    uint8_t hi = Wire.read();
+    raw[i] = (int16_t)((hi << 8) | lo);
+  }
+  // ±2g, 12비트 왼쪽 정렬: mg = raw >> 4 (1 LSB = 1mg)
+  x = raw[0] >> 4;
+  y = raw[1] >> 4;
+  z = raw[2] >> 4;
+  return true;
+}
+
+bool k10ReadTempHumi(float &tempC, float &humi) {
+  Wire.beginTransmission(0x38);
+  Wire.write(0xAC);
+  Wire.write(0x33);
+  Wire.write(0x00);
+  if (Wire.endTransmission() != 0) return false;
+  delay(90);
+  Wire.requestFrom(0x38, 6);
+  if (Wire.available() < 6) return false;
+  uint8_t data[6];
+  for (int i = 0; i < 6; i++) data[i] = Wire.read();
+  if (data[0] & 0x80) return false;
+  uint32_t rawHumi = ((uint32_t)data[1] << 12) | ((uint32_t)data[2] << 4) | (data[3] >> 4);
+  uint32_t rawTemp = ((uint32_t)(data[3] & 0x0F) << 16) | ((uint32_t)data[4] << 8) | data[5];
+  humi = rawHumi * 100.0 / 1048576.0;
+  tempC = rawTemp * 200.0 / 1048576.0 - 50.0;
+  return true;
+}
+
+long k10ReadLight() {
+  Wire.beginTransmission(0x29);
+  Wire.write(0x88);
+  if (Wire.endTransmission(false) != 0) return 0;
+  Wire.requestFrom(0x29, 4);
+  if (Wire.available() < 4) return 0;
+  uint8_t ch1lo = Wire.read(), ch1hi = Wire.read();
+  Wire.read(); Wire.read(); // CH0(적외선)는 버림
+  return (ch1hi << 8) | ch1lo;
+}
+
+void k10EnsureAudio() {
+  if (k10AudioReady) return;
+  k10I2s.setPins(0, 38, 45, 39, 3); // BCLK, LRCLK, DOUT, DIN, MCLK
+  k10AudioReady = k10I2s.begin(I2S_MODE_STD, 16000, I2S_DATA_BIT_WIDTH_16BIT,
+                                 I2S_SLOT_MODE_MONO);
+}
+
+void k10PlayTone(float freq, int durationMs) {
+  k10EnsureAudio();
+  if (!k10AudioReady) return;
+  const int sampleRate = 16000;
+  int total = sampleRate * durationMs / 1000;
+  int16_t buffer[256];
+  for (int done = 0; done < total && !k10MusicStop;) {
+    int chunk = min(256, total - done);
+    for (int i = 0; i < chunk; i++) {
+      float phase = 2.0 * PI * freq * (done + i) / sampleRate;
+      // 끝부분 페이드로 클릭음 감소
+      float fade = min(1.0f, (total - done - i) / 800.0f);
+      buffer[i] = (int16_t)(sin(phase) * 6000 * fade);
+    }
+    k10I2s.write((const uint8_t *)buffer, chunk * sizeof(int16_t));
+    done += chunk;
+  }
+}
+
+float k10NoteFreq(const String &note) {
+  // "낮은 C/C3" 형식에서 음이름만 추출
+  int slash = note.lastIndexOf('/');
+  String name = slash >= 0 ? note.substring(slash + 1) : note;
+  const char *names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+  int octave = name.length() ? name[name.length() - 1] - '0' : 4;
+  String pitch = name.substring(0, name.length() - 1);
+  for (int i = 0; i < 12; i++) {
+    if (pitch == names[i]) {
+      int midi = (octave + 1) * 12 + i;
+      return 440.0 * pow(2.0, (midi - 69) / 12.0);
+    }
+  }
+  return 440.0;
+}
+
+struct K10Melody {
+  const char *name;
+  const int8_t notes[16]; // C4 기준 반음 오프셋, -128은 쉼표/끝
+};
+
+const K10Melody k10Melodies[] = {
+  {"DADADADUM", {7, 7, 9, 7, 12, 11, 9, 7, -128}},
+  {"ENTERTAINER", {2, 4, 0, 4, 7, 4, 12, 7, -128}},
+  {"PRELUDE", {0, 4, 7, 12, 16, 19, 24, 19, -128}},
+  {"ODE", {4, 4, 5, 7, 7, 5, 4, 2, -128}},
+  {"NYAN", {12, 14, 16, 12, 14, 16, 12, 14, -128}},
+  {"RINGTONE", {12, 9, 12, 9, 12, 9, 7, 9, -128}},
+  {"FUNK", {0, -128, 3, -128, 5, -128, 3, 0, -128}},
+  {"BLUES", {0, 3, 5, 6, 7, 10, 12, 10, -128}},
+  {"BIRTHDAY", {7, 7, 9, 7, 12, 11, 7, 7, -128}},
+  {"WEDDING", {7, 12, 12, 12, 14, 11, 9, 12, -128}},
+  {"FUNERAL", {0, 0, 0, 3, 2, 2, 2, 1, -128}},
+  {"PUNCHLINE", {7, 9, 11, 12, -128, 7, 12, -128}},
+  {"PYTHON", {12, 11, 9, 7, 9, 11, 12, 14, -128}},
+  {"BADDY", {0, 3, 7, 3, 0, 3, 7, 10, -128}},
+  {"CHASE", {0, 4, 7, 12, 7, 4, 0, 4, -128}},
+  {"BA_DING", {12, 7, -128}},
+  {"WAWAWAWAA", {9, 8, 7, 6, 5, 4, 3, 2, -128}},
+  {"JUMP_UP", {0, 4, 7, 12, 16, 19, 24, -128}},
+  {"JUMP_DOWN", {24, 19, 16, 12, 7, 4, 0, -128}},
+  {"POWER_UP", {0, 7, 12, 19, 24, -128}},
+  {"POWER_DOWN", {24, 19, 12, 7, 0, -128}}
+};
+String k10MusicName = "";
+
+void k10MusicTaskFn(void *) {
+  for (const auto &melody : k10Melodies) {
+    if (k10MusicName != melody.name) continue;
+    for (int i = 0; i < 16 && melody.notes[i] != -128 && !k10MusicStop; i++) {
+      float freq = 261.63 * pow(2.0, melody.notes[i] / 12.0);
+      k10PlayTone(freq, 280);
+      delay(40);
+    }
+    break;
+  }
+  k10MusicTask = nullptr;
+  vTaskDelete(nullptr);
+}
+
+bool handleK10Screen(const String &line) {
+  k10EnsureScreen();
+  if (line.startsWith("ESP32_SCREEN_INIT:")) {
+    k10Tft.setRotation(constrain(fieldInt(line, 0), 0, 3));
+    k10Tft.fillScreen(k10BgColor);
+  } else if (line.startsWith("ESP32_SCREEN_BG:")) {
+    k10BgColor = k10Color565(parseColor(fieldText(line, 0)));
+    k10Tft.fillScreen(k10BgColor);
+  } else if (line == "ESP32_SCREEN_FLUSH") {
+    // 직접 그리기 방식이라 캐시 표시가 곧 완료입니다.
+  } else if (line == "ESP32_SCREEN_CLEAR" || line == "ESP32_SCREEN_QR_CLEAR") {
+    k10Tft.fillScreen(k10BgColor);
+  } else if (line.startsWith("ESP32_SCREEN_TEXT_LINE:")) {
+    int row = constrain(fieldInt(line, 0), 1, 8);
+    uint16_t color = k10Color565(parseColor(fieldText(line, 1)));
+    int y = (row - 1) * 24;
+    k10Tft.fillRect(0, y, k10Tft.width(), 24, k10BgColor);
+    k10Tft.setTextSize(2);
+    k10Tft.setTextColor(color, k10BgColor);
+    k10Tft.setCursor(4, y + 4);
+    k10Tft.print(fieldRest(line, 1));
+  } else if (line.startsWith("ESP32_SCREEN_CLEAR_LINE:")) {
+    int row = constrain(fieldInt(line, 0), 1, 8);
+    k10Tft.fillRect(0, (row - 1) * 24, k10Tft.width(), 24, k10BgColor);
+  } else if (line.startsWith("ESP32_SCREEN_TEXT:")) {
+    int x = fieldInt(line, 0), y = fieldInt(line, 1);
+    String font = fieldText(line, 2);
+    uint16_t color = k10Color565(parseColor(fieldText(line, 3)));
+    int wrapWidth = fieldInt(line, 4);
+    bool autoClear = fieldInt(line, 5) != 0;
+    String text = fieldRest(line, 5);
+    int size = font.startsWith("32") ? 3 : (font.startsWith("12") ? 1 : 2);
+    if (autoClear) k10Tft.fillScreen(k10BgColor);
+    k10Tft.setTextSize(size);
+    k10Tft.setTextColor(color, k10BgColor);
+    k10Tft.setTextWrap(wrapWidth > 0);
+    k10Tft.setCursor(x, y);
+    k10Tft.print(text);
+  } else if (line.startsWith("ESP32_SCREEN_POINT:")) {
+    uint16_t color = k10Color565(parseColor(fieldText(line, 2)));
+    k10Tft.fillCircle(fieldInt(line, 0), fieldInt(line, 1),
+                      max(1, k10LineWidth / 2), color);
+  } else if (line.startsWith("ESP32_SCREEN_LINE_WIDTH:")) {
+    k10LineWidth = constrain(fieldInt(line, 0), 1, 20);
+  } else if (line.startsWith("ESP32_SCREEN_LINE:")) {
+    uint16_t color = k10Color565(parseColor(fieldText(line, 4)));
+    for (int i = 0; i < k10LineWidth; i++) {
+      k10Tft.drawLine(fieldInt(line, 0), fieldInt(line, 1) + i,
+                      fieldInt(line, 2), fieldInt(line, 3) + i, color);
+    }
+  } else if (line.startsWith("ESP32_SCREEN_CIRCLE:")) {
+    int x = fieldInt(line, 0), y = fieldInt(line, 1), r = fieldInt(line, 2);
+    bool fill = fieldInt(line, 3) != 0;
+    uint16_t edge = k10Color565(parseColor(fieldText(line, 4)));
+    uint16_t fillColor = k10Color565(parseColor(fieldText(line, 5)));
+    if (fill) k10Tft.fillCircle(x, y, r, fillColor);
+    k10Tft.drawCircle(x, y, r, edge);
+  } else if (line.startsWith("ESP32_SCREEN_RECT:")) {
+    int x = fieldInt(line, 0), y = fieldInt(line, 1);
+    int w = fieldInt(line, 2), h = fieldInt(line, 3);
+    bool fill = fieldInt(line, 4) != 0;
+    uint16_t edge = k10Color565(parseColor(fieldText(line, 5)));
+    uint16_t fillColor = k10Color565(parseColor(fieldText(line, 6)));
+    if (fill) k10Tft.fillRect(x, y, w, h, fillColor);
+    k10Tft.drawRect(x, y, w, h, edge);
+  } else if (line.startsWith("ESP32_SCREEN_QR:")) {
+    String text = fieldRest(line, 0);
+    QRCode qrcode;
+    uint8_t data[qrcode_getBufferSize(4)];
+    if (qrcode_initText(&qrcode, data, 4, ECC_MEDIUM, text.c_str()) != 0) {
+      return false;
+    }
+    int scale = min(k10Tft.width(), k10Tft.height()) / (qrcode.size + 2);
+    int offsetX = (k10Tft.width() - qrcode.size * scale) / 2;
+    int offsetY = (k10Tft.height() - qrcode.size * scale) / 2;
+    k10Tft.fillScreen(0xFFFF);
+    for (int y = 0; y < qrcode.size; y++) {
+      for (int x = 0; x < qrcode.size; x++) {
+        if (qrcode_getModule(&qrcode, x, y)) {
+          k10Tft.fillRect(offsetX + x * scale, offsetY + y * scale, scale, scale, 0x0000);
+        }
+      }
+    }
+  } else {
+    return false; // 카메라/이미지/TF 등 미지원
+  }
+  int colon = line.indexOf(':');
+  Serial.print(F("OK:"));
+  Serial.println(colon < 0 ? line : line.substring(0, colon));
+  return true;
+}
+
+bool handleK10Audio(const String &line) {
+  if (line.startsWith("ESP32_NOTE:")) {
+    String note = fieldText(line, 0);
+    float beats = fieldRest(line, 0).toFloat();
+    k10MusicStop = false;
+    k10PlayTone(k10NoteFreq(note), (int)(beats * 500));
+    Serial.println(F("OK:ESP32_NOTE"));
+    return true;
+  }
+  if (line.startsWith("ESP32_MUSIC_STOP")) {
+    k10MusicStop = true;
+    Serial.println(F("OK:ESP32_MUSIC_STOP"));
+    return true;
+  }
+  if (line.startsWith("ESP32_MUSIC:")) {
+    k10MusicName = fieldRest(line, 0);
+    k10MusicStop = false;
+    if (!k10MusicTask) {
+      xTaskCreate(k10MusicTaskFn, "k10music", 4096, nullptr, 1, &k10MusicTask);
+    }
+    Serial.println(F("OK:ESP32_MUSIC"));
+    return true;
+  }
+  return false;
+}
+#endif
+
+#ifdef SEJONG_S3CAM
+// ---- ESP32-S3 카메라 보드 (대표 핀맵: ESP32-S3-CAM/EYE 계열) ----
+// 카메라 핀은 보드마다 다릅니다. 다른 보드는 아래 핀을 바꿔 다시 컴파일하세요.
+//   XCLK=15 SIOD=4 SIOC=5 VSYNC=6 HREF=7 PCLK=13
+//   Y2=11 Y3=9 Y4=8 Y5=10 Y6=12 Y7=18 Y8=17 Y9=16, PWDN/RESET 없음
+// 카메라 화면 표시/사진 저장은 프레임 캡처 확인까지만 동작하고,
+// 얼굴/QR 등 AI 인식은 UNSUPPORTED로 응답합니다.
+#include <esp_camera.h>
+bool s3camReady = false;
+
+bool s3camInit() {
+  if (s3camReady) return true;
+  camera_config_t config = {};
+  config.ledc_channel = LEDC_CHANNEL_0;
+  config.ledc_timer = LEDC_TIMER_0;
+  config.pin_d0 = 11; config.pin_d1 = 9; config.pin_d2 = 8; config.pin_d3 = 10;
+  config.pin_d4 = 12; config.pin_d5 = 18; config.pin_d6 = 17; config.pin_d7 = 16;
+  config.pin_xclk = 15; config.pin_pclk = 13;
+  config.pin_vsync = 6; config.pin_href = 7;
+  config.pin_sccb_sda = 4; config.pin_sccb_scl = 5;
+  config.pin_pwdn = -1; config.pin_reset = -1;
+  config.xclk_freq_hz = 20000000;
+  config.pixel_format = PIXFORMAT_JPEG;
+  config.frame_size = FRAMESIZE_QVGA;
+  config.jpeg_quality = 12;
+  config.fb_count = 1;
+  config.fb_location = CAMERA_FB_IN_PSRAM;
+  config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
+  s3camReady = esp_camera_init(&config) == ESP_OK;
+  return s3camReady;
+}
+
+bool handleS3Cam(const String &line) {
+  if (!line.startsWith("ESP32_CAMERA_")) return false;
+  if (!s3camInit()) {
+    Serial.println(F("SENSOR:ESP32_CAMERA:0"));
+    return true;
+  }
+  camera_fb_t *fb = esp_camera_fb_get();
+  long size = fb ? (long)fb->len : 0;
+  if (fb) esp_camera_fb_return(fb);
+  Serial.print(F("SENSOR:ESP32_CAMERA:"));
+  Serial.println(size);
+  return true;
+}
+#endif
 
 // ---- 허스키렌즈(HuskyLens) AI 카메라 ----
 // DFRobot_HuskyLens 라이브러리는 Arduino 라이브러리 목록에 없어 학생이 설치하기
@@ -276,7 +665,11 @@ void handleHuskyLens(const String &line) {
   if (line.startsWith("HL_INIT:")) {
     hlUseI2c = fieldText(line, 0) != "UART";
     if (hlUseI2c) {
+#ifdef SEJONG_K10
+      Wire.begin(47, 48);
+#else
       Wire.begin();
+#endif
     } else {
 #ifdef ARDUINO_ARCH_ESP32
       hlSerial.begin(9600, SERIAL_8N1, 16, 17);
@@ -572,21 +965,38 @@ float progEvalSensor(const String &expr) {
   }
   if (expr.startsWith("ESP32_BUTTON:")) {
 #ifdef ARDUINO_ARCH_ESP32
+#ifdef SEJONG_K10
+    return k10ButtonPressed(expr.substring(13)) ? 1 : 0;
+#else
     int pin = expr.substring(13) == "B" ? BUTTON_B_PIN : BUTTON_A_PIN;
     pinMode(pin, INPUT_PULLUP);
     return digitalRead(pin) == LOW ? 1 : 0;
+#endif
 #else
     return 0;
 #endif
   }
   if (expr == "ESP32_TEMP") {
-#ifdef ARDUINO_ARCH_ESP32
+#ifdef SEJONG_K10
+    float tempC, humi;
+    return k10ReadTempHumi(tempC, humi) ? tempC : temperatureRead();
+#elif defined(ARDUINO_ARCH_ESP32)
     return temperatureRead();
 #else
     return 0;
 #endif
   }
+#ifdef SEJONG_K10
+  if (expr == "ESP32_LIGHT") return k10ReadLight();
+  if (expr.startsWith("ESP32_ACCEL:")) {
+    float ax, ay, az;
+    if (!k10ReadAccel(ax, ay, az)) return 0;
+    String axis = expr.substring(12);
+    return axis == "Y" ? ay : (axis == "Z" ? az : ax);
+  }
+#else
   if (expr == "ESP32_LIGHT" || expr.startsWith("ESP32_ACCEL:")) return 0;
+#endif
   if (expr == "ESP32_MILLIS") return millis();
   if (expr == "ESP32_LED_BRIGHT") {
 #ifdef ARDUINO_ARCH_ESP32
@@ -858,25 +1268,58 @@ void handleLine(String line) {
     Serial.print(F("VALUE:ESP32_MAC:")); Serial.println(WiFi.macAddress());
   } else if (line.startsWith("ESP32_BUTTON:")) {
     String btn = fieldText(line, 0);
+#ifdef SEJONG_K10
+    bool pressed = k10ButtonPressed(btn);
+#else
     int pin = btn == "B" ? BUTTON_B_PIN : BUTTON_A_PIN;
     pinMode(pin, INPUT_PULLUP);
+    bool pressed = digitalRead(pin) == LOW;
+#endif
     Serial.print(F("SENSOR:ESP32_BUTTON_")); Serial.print(btn);
-    Serial.print(F(":")); Serial.println(digitalRead(pin) == LOW ? 1 : 0);
+    Serial.print(F(":")); Serial.println(pressed ? 1 : 0);
   } else if (line.startsWith("ESP32_TEMP:")) {
+#ifdef SEJONG_K10
+    float tempC, humi;
+    if (!k10ReadTempHumi(tempC, humi)) tempC = temperatureRead();
+#else
     float tempC = temperatureRead();
+#endif
     float value = fieldText(line, 0) == "F" ? tempC * 9.0 / 5.0 + 32.0 : tempC;
     Serial.print(F("SENSOR:ESP32_TEMP_")); Serial.print(fieldText(line, 0));
     Serial.print(F(":")); Serial.println(value);
   } else if (line == "ESP32_LIGHT") {
+#ifdef SEJONG_K10
+    Serial.print(F("SENSOR:ESP32_LIGHT:")); Serial.println(k10ReadLight());
+#else
     // 주변광 센서가 없는 일반 보드에서는 0을 응답합니다.
     Serial.println(F("SENSOR:ESP32_LIGHT:0"));
+#endif
   } else if (line.startsWith("ESP32_ACCEL:")) {
-    // IMU가 없는 일반 보드에서는 0을 응답합니다.
-    Serial.print(F("SENSOR:ESP32_ACCEL_")); Serial.print(fieldText(line, 0));
-    Serial.println(F(":0"));
+    String axis = fieldText(line, 0);
+    float value = 0;
+#ifdef SEJONG_K10
+    float ax, ay, az;
+    if (k10ReadAccel(ax, ay, az)) value = axis == "Y" ? ay : (axis == "Z" ? az : ax);
+#endif
+    Serial.print(F("SENSOR:ESP32_ACCEL_")); Serial.print(axis);
+    Serial.print(F(":")); Serial.println((long)value);
   } else if (line.startsWith("ESP32_GESTURE:")) {
-    Serial.print(F("SENSOR:ESP32_GESTURE_")); Serial.print(fieldText(line, 0));
-    Serial.println(F(":0"));
+    String pose = fieldText(line, 0);
+    int matched = 0;
+#ifdef SEJONG_K10
+    float ax, ay, az;
+    if (k10ReadAccel(ax, ay, az)) {
+      float magnitude = sqrt(ax * ax + ay * ay + az * az);
+      if (pose == "앞으로 기울임") matched = ay < -400;
+      else if (pose == "뒤로 기울임") matched = ay > 400;
+      else if (pose == "왼쪽 기울임") matched = ax < -400;
+      else if (pose == "오른쪽 기울임") matched = ax > 400;
+      else if (pose == "흔들림") matched = magnitude > 1600;
+      else if (pose == "자유낙하") matched = magnitude < 300;
+    }
+#endif
+    Serial.print(F("SENSOR:ESP32_GESTURE_")); Serial.print(pose);
+    Serial.print(F(":")); Serial.println(matched);
   } else if (line.startsWith("ESP32_LED_ON:")) {
     String index = fieldText(line, 0);
     uint32_t c = parseColor(fieldText(line, 1));
@@ -919,14 +1362,17 @@ void handleLine(String line) {
   } else if (line == "PY_END") {
     Serial.println(F("OK:PY_END"));
   } else if (isScreenCommand(line)) {
-#ifdef SEJONG_HAS_SCREEN
-    // TFT_eSPI 등 보드별 설정이 필요합니다. 라이브러리만으로는 그릴 수 없어
-    // 보드에 맞게 이 분기를 채워 넣으세요.
-    unsupported(line);
+#ifdef SEJONG_K10
+    if (!handleK10Screen(line)) unsupported(line);
+#elif defined(SEJONG_S3CAM)
+    if (!handleS3Cam(line)) unsupported(line);
 #else
     unsupported(line);
 #endif
   } else if (isAiAudioCommand(line)) {
+#ifdef SEJONG_K10
+    if (handleK10Audio(line)) return;
+#endif
     // 카메라/AI/오디오/음성은 보드별 하드웨어와 라이브러리가 필요합니다.
     // 센서형 요청은 0/빈 값으로 응답해 블록이 멈추지 않게 합니다.
     if (line.startsWith("ESP32_AI_DETECTED:")) {
@@ -959,8 +1405,17 @@ void handleLine(String line) {
 
 void setup() {
   Serial.begin(115200);
+#ifdef SEJONG_K10
+  k10InitHardware();
+  k10EnsureScreen();
+  k10Tft.setTextSize(2);
+  k10Tft.setTextColor(0xFFFF, k10BgColor);
+  k10Tft.setCursor(10, 10);
+  k10Tft.print("SEJONGLAB K10");
+#else
   pinMode(BUTTON_A_PIN, INPUT_PULLUP);
   pinMode(BUTTON_B_PIN, INPUT_PULLUP);
+#endif
 #ifdef SEJONG_HAS_NEOPIXEL
   ledStrip.begin();
   showLeds();
@@ -976,8 +1431,13 @@ void loop() {
   if (Serial.available()) {
     handleLine(Serial.readStringUntil('\n'));
   }
+#ifdef SEJONG_K10
+  bool a = k10ButtonPressed("A");
+  bool b = k10ButtonPressed("B");
+#else
   bool a = digitalRead(BUTTON_A_PIN) == LOW;
   bool b = digitalRead(BUTTON_B_PIN) == LOW;
+#endif
   if (a != lastButtonA) {
     lastButtonA = a;
     Serial.print(F("EVENT:BUTTON_A:")); Serial.println(a ? 1 : 0);

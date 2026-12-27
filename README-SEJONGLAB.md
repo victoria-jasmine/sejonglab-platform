@@ -111,8 +111,21 @@ D0, D1은 USB 시리얼 통신용이라 사용하지 마세요.
 - 보드별 하드웨어가 필요한 것(없으면 `UNSUPPORTED:<명령>` 응답,
   센서형 요청은 0/빈 값 응답): 화면(TFT), 카메라, 얼굴/QR/동작 AI,
   오디오·음성 인식/합성, TF 카드, 가속도/자세(IMU), 주변광.
-  UNIHIKER K10 같은 일체형 보드에서는 TFT_eSPI/Arduino_GFX, esp32-camera,
-  I2S 오디오, SD/SD_MMC 등 보드 라이브러리와 핀맵을 펌웨어에 채워 넣어야 합니다.
+- **UNIHIKER K10 전용 펌웨어** `firmware/sejonglab_k10/sejonglab_k10.ino`:
+  블록 확장은 '세종랩 ESP32-S3' 하나로 공용하고 펌웨어만 보드별로 고릅니다.
+  화면(ILI9341 240x320, 방향/배경색/텍스트 줄·좌표/점/선/원/사각형/QR/지우기),
+  RGB LED x3(GPIO46), 버튼 A/B(XL9535 경유), 온도(AHT20), 주변광(LTR303ALS),
+  가속도·자세(SC7A20H), 스피커 음표/내장 음악(I2S)이 실제로 동작합니다.
+  카메라/AI 인식/음성 인식·합성/TF 카드/이미지 표시는 아직 `UNSUPPORTED`입니다.
+  화면 텍스트는 영문/숫자만 표시됩니다(한글 글꼴 없음).
+  필요 라이브러리: Adafruit NeoPixel, Adafruit ILI9341, Adafruit GFX Library
+  (QR 소스는 ESP-IDF 헤더와 이름 충돌을 피해 펌웨어 폴더에 내장, MIT).
+  보드 설정: ESP32S3 Dev Module, USB CDC On Boot: Enabled, Flash Size: 16MB.
+- **ESP32-S3 카메라 보드 펌웨어** `firmware/sejonglab_esp32s3cam/`:
+  대표 핀맵(ESP32-S3-CAM/EYE 계열: XCLK15 SIOD4 SIOC5 VSYNC6 HREF7 PCLK13
+  Y2~Y9=11,9,8,10,12,18,17,16)으로 카메라 프레임 캡처 확인까지 동작합니다.
+  카메라 핀은 보드마다 달라 다른 보드는 핀을 바꿔 다시 컴파일해야 하며,
+  얼굴/QR 등 AI 인식은 아직 `UNSUPPORTED`입니다.
 - 프로토콜: `ESP32_` 접두 텍스트 명령, 응답은 `SENSOR:<키>:<숫자>` /
   `VALUE:<키>:<문자열>` / `EVENT:<키>:<값>` 형식입니다.
   예) `ESP32_DWRITE:<핀>:<0|1>`, `ESP32_AREAD:<핀>` → `SENSOR:ESP32_AREAD_<핀>:<값>`,
@@ -125,7 +138,7 @@ Web Serial은 PC Chrome·Edge에서만 동작하며, 포트 선택은 사용자 
 상단 메뉴바의 **펌웨어 업로드** 버튼으로 학생이 Arduino IDE 없이 플랫폼에서
 바로 보드에 세종랩 펌웨어를 올릴 수 있습니다.
 
-1. 보드 선택(아두이노 우노 / ESP32-S3) → 보드를 USB로 연결
+1. 보드 선택(아두이노 우노 / ESP32-S3 / UNIHIKER K10 / ESP32-S3 카메라 보드 / 마이크로비트) → 보드를 USB로 연결
 2. "펌웨어 업로드 시작" → 포트 선택창에서 보드 포트 선택
 3. 진행률이 100%가 되면 "장치 추가"로 연결
 
@@ -261,7 +274,8 @@ Cloudflare Pages 배포 시 빌드 명령 끝에서 소스맵(`*.map`)을 삭제
 
 ## 다음 단계
 
-- [ ] 실제 ESP32-S3 보드 연결 테스트 (화면/AI/오디오는 보드별 하드웨어 연동 필요)
+- [ ] 실제 UNIHIKER K10에서 화면/LED/센서/스피커 실기기 확인
+- [ ] 실제 ESP32-S3 카메라 보드 캡처 확인
 - [ ] AI 확장 블록: 웹캠/마이크 브라우저 처리, Teachable Machine 추론
 - [ ] 업로드 모드 변환 범위 확대 (조건식, 변수, 센서 리포터)
 - [ ] 백엔드: 강사 계정, 학급 코드, 작품 저장, 결제 구조 결정

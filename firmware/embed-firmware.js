@@ -12,8 +12,19 @@
  *   node firmware/embed-firmware.js \
  *     --uno /tmp/fw-uno/sejonglab_arduino.ino.hex \
  *     --esp32-dir /tmp/fw-esp32s3 \
+ *     --k10-dir /tmp/fw-k10 \
+ *     --s3cam-dir /tmp/fw-s3cam \
  *     --boot-app0 <esp32 core>/tools/partitions/boot_app0.bin \
  *     --microbit firmware/sejonglab_microbit/sejonglab_microbit.py
+ *
+ * K10 compile (16MB flash):
+ *   arduino-cli compile \
+ *     --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PartitionScheme=default \
+ *     --output-dir /tmp/fw-k10 firmware/sejonglab_k10
+ * Camera board compile:
+ *   arduino-cli compile \
+ *     --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=default,PSRAM=opi \
+ *     --output-dir /tmp/fw-s3cam firmware/sejonglab_esp32s3cam
  *
  * Required libraries for a full-featured build: Servo, LiquidCrystal I2C,
  * DHT sensor library, Adafruit NeoPixel, DFRobotDFPlayerMini, LedControl.
@@ -64,21 +75,38 @@ if (microbitPy) {
     console.log(`microbit-firmware.js: ${source.length} chars`);
 }
 
-const esp32Dir = option('--esp32-dir');
-if (esp32Dir) {
+const embedEsp32Variant = (dir, sketch, outFile, label) => {
     const images = [
-        {file: 'sejonglab_esp32s3.ino.bootloader.bin', address: 0x0},
-        {file: 'sejonglab_esp32s3.ino.partitions.bin', address: 0x8000},
+        {file: `${sketch}.ino.bootloader.bin`, address: 0x0},
+        {file: `${sketch}.ino.partitions.bin`, address: 0x8000},
         {file: option('--boot-app0'), address: 0xe000},
-        {file: 'sejonglab_esp32s3.ino.bin', address: 0x10000}
+        {file: `${sketch}.ino.bin`, address: 0x10000}
     ].filter(image => image.file);
     const entries = images.map(image => {
-        const filePath = path.isAbsolute(image.file) ? image.file : path.join(esp32Dir, image.file);
+        const filePath = path.isAbsolute(image.file) ? image.file : path.join(dir, image.file);
         const buffer = fs.readFileSync(filePath);
         console.log(`${path.basename(filePath)}: ${buffer.length} bytes @ 0x${image.address.toString(16)}`);
         return `        {\n            address: ${image.address},\n            data:\n${base64Lines(buffer)}\n        }`;
     });
-    const body = `${header('sejonglab_esp32s3.ino (esp32:esp32:esp32s3, CDCOnBoot=cdc)')}` +
+    const body = `${header(label)}` +
         `module.exports = {\n    images: [\n${entries.join(',\n')}\n    ]\n};\n`;
-    fs.writeFileSync(path.join(outDir, 'esp32s3-firmware.js'), body);
+    fs.writeFileSync(path.join(outDir, outFile), body);
+};
+
+const esp32Dir = option('--esp32-dir');
+if (esp32Dir) {
+    embedEsp32Variant(esp32Dir, 'sejonglab_esp32s3', 'esp32s3-firmware.js',
+        'sejonglab_esp32s3.ino (esp32:esp32:esp32s3, CDCOnBoot=cdc)');
+}
+
+const k10Dir = option('--k10-dir');
+if (k10Dir) {
+    embedEsp32Variant(k10Dir, 'sejonglab_k10', 'k10-firmware.js',
+        'sejonglab_k10.ino (UNIHIKER K10, esp32:esp32:esp32s3, CDCOnBoot=cdc, FlashSize=16M)');
+}
+
+const s3camDir = option('--s3cam-dir');
+if (s3camDir) {
+    embedEsp32Variant(s3camDir, 'sejonglab_esp32s3cam', 'esp32s3cam-firmware.js',
+        'sejonglab_esp32s3cam.ino (ESP32-S3 camera board, CDCOnBoot=cdc, PSRAM=opi)');
 }
