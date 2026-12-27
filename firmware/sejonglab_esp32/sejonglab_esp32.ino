@@ -9,7 +9,12 @@
 //   조도 센서(CDS): ADC GPIO4, 0~4095 (ATTN 11dB)
 //   온습도 센서(DHT11): GPIO27
 //   OLED SSD1306 128x64: I2C SDA=GPIO22, SCL=GPIO21
-//   터치 센서: GPIO33/32/35/34 디지털 입력 (눌리면 1)
+//   터치 센서: TTP224 4채널 모듈 OUT1~OUT4를 GPIO33/32/35/34에 연결
+//     VCC는 3.3V(5V 금지: ESP32 GPIO는 5V 입력 불가), GND 공통.
+//     모듈 기본 설정(AHLB·TOG 점퍼 열림)은 푸시풀 출력, 터치하면 HIGH라
+//     풀업/풀다운 저항이 필요 없습니다. GPIO34/35는 입력 전용이라 내부
+//     풀다운이 없어 INPUT으로, GPIO32/33은 INPUT_PULLDOWN으로 설정합니다.
+//     전원 인가 후 약 0.5초 교정 시간에는 패드를 만지지 마세요.
 //   컬러 센서(TCS34725): I2C SCL=GPIO16, SDA=GPIO17, gain 1x, 240ms
 //   블루투스(BLE): Nordic UART 서비스 주변장치, 이름은 블록에서 지정
 //
@@ -152,6 +157,40 @@ bool oledInit(int sda, int scl) {
   return oledReady;
 }
 
+// OLED 이미지: 128x64 흑백 비트맵 1024바이트를 base64 청크로 받습니다.
+//   E32_OLED_IMG_BEGIN:128:64:1024
+//   E32_OLED_IMG_DATA:<오프셋>:<base64>  (청크마다 OK 응답)
+//   E32_OLED_IMG_END                     (표시 후 OK:E32_OLED_IMG)
+uint8_t oledImgBuffer[1024];
+int oledImgReceived = 0;
+bool oledImgActive = false;
+
+int base64Value(char c) {
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (c == '+') return 62;
+  if (c == '/') return 63;
+  return -1;
+}
+
+int base64Decode(const String &text, uint8_t *out, int outMax) {
+  int written = 0;
+  int accumulator = 0;
+  int bits = 0;
+  for (size_t i = 0; i < text.length(); i++) {
+    int value = base64Value(text[i]);
+    if (value < 0) continue; // '=' 패딩 포함
+    accumulator = (accumulator << 6) | value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      if (written < outMax) out[written++] = (accumulator >> bits) & 0xFF;
+    }
+  }
+  return written;
+}
+
 // ---- 컬러 센서(TCS34725) ----
 Adafruit_TCS34725 tcs(TCS34725_INTEGRATIONTIME_240MS, TCS34725_GAIN_1X);
 bool tcsReady = false;
@@ -185,12 +224,21 @@ String colorDominant() {
   return "파랑";
 }
 
-// ---- 터치 센서 ----
+// ---- 터치 센서(TTP224) ----
+// OUT1=GPIO33, OUT2=GPIO32, OUT3=GPIO35, OUT4=GPIO34 (수업 예제 기준)
 const int TOUCH_PINS[4] = {33, 32, 35, 34};
 bool touchLast[4] = {false, false, false, false};
+bool touchCandidate[4] = {false, false, false, false};
+uint8_t touchStableCount[4] = {0, 0, 0, 0};
+
+void touchPinMode(int pin) {
+  // GPIO34~39는 입력 전용이라 내부 풀업/풀다운이 없습니다.
+  // TTP224 기본 출력은 푸시풀이라 외부 저항 없이 읽을 수 있습니다.
+  pinMode(pin, (pin >= 34 && pin <= 39) ? INPUT : INPUT_PULLDOWN);
+}
 
 bool touchPressedRead(int pin) {
-  pinMode(pin, INPUT);
+  touchPinMode(pin);
   return digitalRead(pin) == HIGH;
 }
 
@@ -613,6 +661,36 @@ void handleLine(String line) {
     } else {
       Serial.println(F("UNSUPPORTED:E32_OLED_CLEAR"));
     }
+  } else if (line.startsWith("E32_OLED_IMG_BEGIN:")) {
+    if (!oledReady) oledInit(22, 21);
+    oledImgActive = oledReady && fieldInt(line, 2) == 1024;
+    oledImgReceived = 0;
+    memset(oledImgBuffer, 0, sizeof(oledImgBuffer));
+    Serial.println(oledImgActive ? F("OK:E32_OLED_IMG_BEGIN") :
+                                    F("UNSUPPORTED:E32_OLED_IMG_BEGIN"));
+  } else if (line.startsWith("E32_OLED_IMG_DATA:")) {
+    int offset = fieldInt(line, 0);
+    if (oledImgActive && offset >= 0 && offset < 1024) {
+      int written = base64Decode(fieldRest(line, 0),
+                                  oledImgBuffer + offset, 1024 - offset);
+      if (offset + written > oledImgReceived) {
+        oledImgReceived = offset + written;
+      }
+      Serial.print(F("OK:E32_OLED_IMG_DATA:"));
+      Serial.println(offset);
+    } else {
+      Serial.println(F("UNSUPPORTED:E32_OLED_IMG_DATA"));
+    }
+  } else if (line == "E32_OLED_IMG_END") {
+    if (oledImgActive && oledReady) {
+      oled.clearDisplay();
+      oled.drawBitmap(0, 0, oledImgBuffer, 128, 64, SSD1306_WHITE);
+      oled.display();
+      oledImgActive = false;
+      Serial.println(F("OK:E32_OLED_IMG"));
+    } else {
+      Serial.println(F("UNSUPPORTED:E32_OLED_IMG"));
+    }
   } else if (line.startsWith("E32_TOUCH:")) {
     int pin = fieldInt(line, 0);
     replySensor("E32_TOUCH_" + String(pin), touchPressedRead(pin) ? 1 : 0);
@@ -661,8 +739,9 @@ void handleLine(String line) {
 void setup() {
   Serial.begin(115200);
   for (int i = 0; i < 4; i++) {
-    pinMode(TOUCH_PINS[i], INPUT);
+    touchPinMode(TOUCH_PINS[i]);
     touchLast[i] = digitalRead(TOUCH_PINS[i]) == HIGH;
+    touchCandidate[i] = touchLast[i];
   }
   delay(500);
   Serial.println(F("READY"));
@@ -676,18 +755,25 @@ void loop() {
   if (Serial.available()) {
     handleLine(Serial.readStringUntil('\n'));
   }
-  // 터치 입력 폴링은 20ms 간격으로 제한합니다.
+  // 터치 입력은 10ms 간격으로 읽고, 3회 연속 같은 값일 때만
+  // 상태 변화로 인정해 잡음에 의한 오작동을 막습니다.
   static uint32_t lastPoll = 0;
-  if (millis() - lastPoll < 20) return;
+  if (millis() - lastPoll < 10) return;
   lastPoll = millis();
   for (int i = 0; i < 4; i++) {
     bool pressed = digitalRead(TOUCH_PINS[i]) == HIGH;
-    if (pressed != touchLast[i]) {
-      touchLast[i] = pressed;
+    if (pressed == touchCandidate[i]) {
+      if (touchStableCount[i] < 3) touchStableCount[i]++;
+    } else {
+      touchCandidate[i] = pressed;
+      touchStableCount[i] = 1;
+    }
+    if (touchStableCount[i] >= 3 && touchCandidate[i] != touchLast[i]) {
+      touchLast[i] = touchCandidate[i];
       Serial.print(F("EVENT:E32_TOUCH_"));
       Serial.print(TOUCH_PINS[i]);
       Serial.print(':');
-      Serial.println(pressed ? 1 : 0);
+      Serial.println(touchLast[i] ? 1 : 0);
     }
   }
 }

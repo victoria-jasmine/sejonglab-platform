@@ -306,6 +306,7 @@ const FirmwarePanel = () => {
                         <p className={styles.hintText}>
                             {'기본 ESP32 보드는 "세종랩 ESP32" 확장 블록을 사용해요. ' +
                                 '네오픽셀·조도·온습도·OLED·터치·컬러 센서와 블루투스가 동작합니다. ' +
+                                '터치 모듈(TTP224)은 VCC를 3.3V에, OUT1~OUT4를 GPIO33/32/35/34에 연결해요. ' +
                                 '보드에 따라 BOOT 버튼을 누른 채로 업로드를 시작해야 할 수 있어요.'}
                         </p>
                     )}

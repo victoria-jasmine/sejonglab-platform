@@ -18,10 +18,20 @@
     LED, 토양수분, 조도, 버튼, 네오픽셀, MP3(DFPlayer),
     서보모터 1~4, 모터 M1/M2(L298N), 도트매트릭스(MAX7219)
   - 모든 세트 블록에서 핀 번호를 메뉴로 선택할 수 있습니다.
-- **세종랩 ESP32** 확장 블록 28개 (`packages/scratch-vm/src/extensions/sejonglab_esp32`)
+- **세종랩 ESP32** 확장 블록 29개 (`packages/scratch-vm/src/extensions/sejonglab_esp32`)
   - 기본 ESP32 보드 수업 예제 기준: 네오픽셀(GPIO14, 12개), 조도 CDS(ADC GPIO4),
     온습도 DHT11(GPIO27), OLED SSD1306(SDA22/SCL21), 터치(GPIO33/32/35/34),
     컬러 TCS34725(SCL16/SDA17), 블루투스 BLE. 핀은 예제 기본값 + 메뉴 선택 가능.
+  - 터치 모듈(TTP224 4채널): VCC=3.3V(5V 금지), GND 공통,
+    OUT1=GPIO33, OUT2=GPIO32, OUT3=GPIO35, OUT4=GPIO34.
+    모듈 기본 설정(AHLB·TOG 점퍼 열림)은 푸시풀 출력·터치 시 HIGH라
+    풀업/풀다운 저항이 필요 없습니다. GPIO34/35는 입력 전용이라 내부
+    풀다운이 없어 펌웨어가 INPUT으로, GPIO32/33은 INPUT_PULLDOWN으로
+    설정합니다. 전원 인가 후 약 0.5초 교정 시간에는 패드를 만지지 마세요.
+  - OLED 이미지 표시: 'OLED 화면에 이미지 파일 표시하기' 블록으로 이미지
+    파일을 고르면 브라우저에서 128x64 흑백 비트맵으로 변환해
+    `E32_OLED_IMG_BEGIN/DATA/END` 청크(96바이트, base64)로 전송하고,
+    진행률이 시리얼 수신 패널에 표시됩니다.
 - **세종랩 ESP32-S3** 확장 블록 (`packages/scratch-vm/src/extensions/sejonglab_esp32s3`)
   - UNIHIKER K10식 블록 세트: 시리얼, 핀(P0~P21), 시스템, 화면, 센서, LED, 오디오, AI
 - **세종랩 마이크로비트 V2** 확장 블록 51개 (`packages/scratch-vm/src/extensions/sejonglab_microbit`)

@@ -53,6 +53,39 @@ const strArg = defaultValue => ({type: ArgumentType.STRING, defaultValue});
 const menuArg = (menu, defaultValue) => ({type: ArgumentType.STRING, menu, defaultValue});
 const colorArg = defaultValue => ({type: ArgumentType.COLOR, defaultValue});
 
+/**
+ * Pack RGBA pixels into the 1-bit row-major bitmap Adafruit drawBitmap
+ * expects (MSB first). Dark pixels become lit OLED pixels.
+ * @param {Uint8ClampedArray} pixels RGBA pixel data.
+ * @param {number} width Image width in pixels.
+ * @param {number} height Image height in pixels.
+ * @returns {Uint8Array} Packed bitmap bytes.
+ */
+const packBitmap = (pixels, width, height) => {
+    const rowBytes = Math.ceil(width / 8);
+    const bytes = new Uint8Array(rowBytes * height);
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const i = ((y * width) + x) * 4;
+            const luminance = ((pixels[i] * 299) + (pixels[i + 1] * 587) +
+                (pixels[i + 2] * 114)) / 1000;
+            if (luminance < 128) {
+                bytes[(y * rowBytes) + Math.floor(x / 8)] |=
+                    0x80 >> (x % 8);
+            }
+        }
+    }
+    return bytes;
+};
+
+const bytesToBase64 = bytes => {
+    let binary = '';
+    bytes.forEach(byte => {
+        binary += String.fromCharCode(byte);
+    });
+    return btoa(binary);
+};
+
 class SejongLabEsp32Blocks {
     constructor (runtime) {
         this.runtime = runtime;
@@ -127,9 +160,14 @@ class SejongLabEsp32Blocks {
                     TEXT: strArg('SEJONGLAB')
                 }),
                 cmd('oledClear', 'OLED 화면 지우기'),
+                cmd('oledImage', 'OLED 화면에 이미지 파일 표시하기'),
                 '---',
-                hat('whenTouch', '터치 센서 [PIN]번 핀 눌렸을 때', {PIN: pinArg(33)}),
-                bool('touchPressed', '터치 센서 [PIN]번 핀 눌림?', {PIN: pinArg(33)}),
+                hat('whenTouch', '터치 센서 [PIN] 눌렸을 때', {
+                    PIN: {type: ArgumentType.STRING, menu: 'touchPins', defaultValue: '33'}
+                }),
+                bool('touchPressed', '터치 센서 [PIN] 눌림?', {
+                    PIN: {type: ArgumentType.STRING, menu: 'touchPins', defaultValue: '33'}
+                }),
                 '---',
                 cmd('colorInit', '컬러 센서 SCL [SCL]번 SDA [SDA]번 핀 사용하기', {
                     SCL: pinArg(16),
@@ -156,6 +194,15 @@ class SejongLabEsp32Blocks {
                     items: [4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23,
                         25, 26, 27, 32, 33, 34, 35, 36, 39]
                         .map(pin => ({text: String(pin), value: String(pin)}))
+                },
+                touchPins: {
+                    acceptReporters: false,
+                    items: [
+                        {text: '1번 (OUT1, GPIO33)', value: '33'},
+                        {text: '2번 (OUT2, GPIO32)', value: '32'},
+                        {text: '3번 (OUT3, GPIO35)', value: '35'},
+                        {text: '4번 (OUT4, GPIO34)', value: '34'}
+                    ]
                 },
                 dominantColors: {
                     acceptReporters: false,
@@ -238,6 +285,84 @@ class SejongLabEsp32Blocks {
         return this.bus.send('E32_OLED_CLEAR');
     }
 
+    waitForLine (expected, timeoutMs) {
+        const start = this.bus.lines.length;
+        return new Promise(resolve => {
+            const deadline = Date.now() + timeoutMs;
+            const check = () => {
+                if (this.bus.lines.slice(start).includes(expected)) {
+                    resolve(true);
+                } else if (Date.now() > deadline) {
+                    resolve(false);
+                } else {
+                    setTimeout(check, 20);
+                }
+            };
+            check();
+        });
+    }
+
+    async oledImageSend (bytes) {
+        if (!this.bus.isConnected()) return false;
+        await this.bus.send(`E32_OLED_IMG_BEGIN:128:64:${bytes.length}`);
+        const chunkSize = 96;
+        for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+            const chunk = bytes.subarray(offset, offset + chunkSize);
+            await this.bus.send(
+                `E32_OLED_IMG_DATA:${offset}:${bytesToBase64(chunk)}`);
+            const ack = await this.waitForLine(
+                `OK:E32_OLED_IMG_DATA:${offset}`, 2000);
+            const percent = Math.round(
+                Math.min(offset + chunkSize, bytes.length) / bytes.length * 100);
+            this.bus.handleLine(`[OLED 이미지] 전송 중 ${percent}%`);
+            if (!ack) {
+                this.bus.handleLine('[OLED 이미지] 전송 실패: 보드 응답이 없어요');
+                return false;
+            }
+        }
+        await this.bus.send('E32_OLED_IMG_END');
+        const done = await this.waitForLine('OK:E32_OLED_IMG', 2000);
+        this.bus.handleLine(done ?
+            '[OLED 이미지] 표시 완료' : '[OLED 이미지] 표시 실패');
+        return done;
+    }
+
+    oledImage () {
+        if (typeof document === 'undefined') return Promise.resolve(false);
+        return new Promise(resolve => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/*';
+            input.onchange = async () => {
+                const file = input.files && input.files[0];
+                if (!file) {
+                    resolve(false);
+                    return;
+                }
+                try {
+                    const bitmap = await createImageBitmap(file);
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 128;
+                    canvas.height = 64;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, 128, 64);
+                    const scale = Math.min(128 / bitmap.width, 64 / bitmap.height);
+                    const width = Math.round(bitmap.width * scale);
+                    const height = Math.round(bitmap.height * scale);
+                    ctx.drawImage(bitmap, Math.round((128 - width) / 2),
+                        Math.round((64 - height) / 2), width, height);
+                    const pixels = ctx.getImageData(0, 0, 128, 64).data;
+                    resolve(await this.oledImageSend(packBitmap(pixels, 128, 64)));
+                } catch {
+                    this.bus.handleLine('[OLED 이미지] 파일을 읽지 못했어요');
+                    resolve(false);
+                }
+            };
+            input.click();
+        });
+    }
+
     whenTouch (args, util) {
         const pin = Cast.toString(args.PIN);
         const event = this.bus.events[`E32_TOUCH_${pin}`];
@@ -306,4 +431,5 @@ class SejongLabEsp32Blocks {
     }
 }
 
+SejongLabEsp32Blocks.packBitmap = packBitmap;
 module.exports = SejongLabEsp32Blocks;
