@@ -334,12 +334,17 @@ class SejongLabMicrobitBlocks {
         };
     }
 
-    _eventFired (key, wantValue) {
+    _eventFired (key, wantValue, util) {
         const event = this.bus.events[key];
         if (!event) return false;
-        if (this._lastSeq[key] === event.seq) return false;
-        this._lastSeq[key] = event.seq;
-        return typeof wantValue === 'undefined' || event.value === wantValue;
+        // Consume each event per hat block, not per event key: hats that
+        // watch different values of one stream (e.g. loud vs quiet) would
+        // otherwise swallow each other's transitions.
+        const hatKey = util && util.thread && util.thread.topBlock ?
+            `${util.target.id}:${util.thread.topBlock}` : `${key}:${wantValue}`;
+        if (this._lastSeq[hatKey] === event.seq) return false;
+        this._lastSeq[hatKey] = event.seq;
+        return wantValue === null || typeof wantValue === 'undefined' || event.value === wantValue;
     }
 
     connect () {
@@ -358,24 +363,24 @@ class SejongLabMicrobitBlocks {
         return this._started;
     }
 
-    whenButton (args) {
-        return this._eventFired(`MB_BUTTON_${Cast.toString(args.BTN)}`, '1');
+    whenButton (args, util) {
+        return this._eventFired(`MB_BUTTON_${Cast.toString(args.BTN)}`, '1', util);
     }
 
-    whenPinConnected (args) {
-        return this._eventFired(`MB_TOUCH_P${clamp(args.PIN, 0, 2)}`, '1');
+    whenPinConnected (args, util) {
+        return this._eventFired(`MB_TOUCH_P${clamp(args.PIN, 0, 2)}`, '1', util);
     }
 
-    whenGesture (args) {
-        return this._eventFired('MB_GESTURE', Cast.toString(args.POSE));
+    whenGesture (args, util) {
+        return this._eventFired('MB_GESTURE', Cast.toString(args.POSE), util);
     }
 
-    whenLogoTouched () {
-        return this._eventFired('MB_LOGO', '1');
+    whenLogoTouched (args, util) {
+        return this._eventFired('MB_LOGO', '1', util);
     }
 
-    whenSound (args) {
-        return this._eventFired('MB_SOUND_EVENT', Cast.toString(args.LEVEL));
+    whenSound (args, util) {
+        return this._eventFired('MB_SOUND_EVENT', Cast.toString(args.LEVEL), util);
     }
 
     pinMode (args) {
@@ -561,8 +566,8 @@ class SejongLabMicrobitBlocks {
         return this.bus.send(`MB_RADIO_SEND:${clean(args.TEXT)}`);
     }
 
-    whenRadio () {
-        return this._eventFired('MB_RADIO');
+    whenRadio (args, util) {
+        return this._eventFired('MB_RADIO', null, util);
     }
 
     radioValue () {

@@ -612,13 +612,18 @@ class SejongLabEsp32S3Blocks {
         return this.bus.send('ESP32_SCREEN_QR_CLEAR');
     }
 
-    whenButton (args) {
+    whenButton (args, util) {
         const btn = Cast.toString(args.BTN);
         const want = Cast.toString(args.STATE) === '눌림' ? '1' : '0';
         const event = this.bus.events[`BUTTON_${btn}`];
         if (!event) return false;
-        if (this._lastButtonSeq[btn] === event.seq) return false;
-        this._lastButtonSeq[btn] = event.seq;
+        // Consume each event per hat block, not per button: the press and
+        // release hats share one event stream, so a shared counter lets
+        // whichever hat is polled first swallow the other's transition.
+        const hatKey = util && util.thread && util.thread.topBlock ?
+            `${util.target.id}:${util.thread.topBlock}` : `${btn}:${want}`;
+        if (this._lastButtonSeq[hatKey] === event.seq) return false;
+        this._lastButtonSeq[hatKey] = event.seq;
         return event.value === want;
     }
 

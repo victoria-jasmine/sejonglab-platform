@@ -35,7 +35,7 @@ class SejongLabArduinoBlocks {
     constructor (runtime) {
         this.runtime = runtime;
         this.bus = getSerialBus();
-        this._lastBtSeq = 0;
+        this._lastBtSeq = {};
         this._started = false;
         runtime.on('PROJECT_START', () => {
             this._started = true;
@@ -583,9 +583,16 @@ class SejongLabArduinoBlocks {
         return this.bus.send(`BT_NAME:${name}`);
     }
 
-    whenBtReceived () {
-        if (this.bus.btSeq !== this._lastBtSeq) {
-            this._lastBtSeq = this.bus.btSeq;
+    whenBtReceived (args, util) {
+        // Consume each message per hat block so multiple hats all fire.
+        const hatKey = util && util.thread && util.thread.topBlock ?
+            `${util.target.id}:${util.thread.topBlock}` : 'bt';
+        if (typeof this._lastBtSeq[hatKey] === 'undefined') {
+            this._lastBtSeq[hatKey] = this.bus.btSeq;
+            return false;
+        }
+        if (this.bus.btSeq !== this._lastBtSeq[hatKey]) {
+            this._lastBtSeq[hatKey] = this.bus.btSeq;
             return true;
         }
         return false;
