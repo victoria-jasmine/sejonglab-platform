@@ -142,10 +142,10 @@ class SejongLabMicrobitBlocks {
                 '---',
                 rep('millis', '시스템 운영 시간(ms)'),
                 '---',
-                cmd('matrixShow', '그림 [PATTERN] 표시하기', {
-                    PATTERN: strArg('01010,11111,11111,01110,00100')
+                cmd('matrixShow', '[PATTERN] 보여주기', {
+                    PATTERN: {type: ArgumentType.MATRIX, defaultValue: '0101011111111110111000100'}
                 }),
-                cmd('matrixText', '문자 표시하기 [TEXT]', {TEXT: strArg('안녕하세요')}),
+                cmd('matrixText', '문자 표시하기 [TEXT]', {TEXT: strArg('Hello!')}),
                 cmd('matrixStop', '애니메이션 중지'),
                 cmd('matrixPixel', '[STATE] 좌표 x: [X], y: [Y]', {
                     STATE: menuArg('pixelStates', '1'),
@@ -176,6 +176,7 @@ class SejongLabMicrobitBlocks {
                 cmd('bpmChange', 'BPM을 [DELTA] 바꾸기', {DELTA: numArg(20)}),
                 cmd('bpmSet', 'BPM을 [BPM] 설정하기', {BPM: numArg(120)}),
                 cmd('musicStop', '배경 재생 정지'),
+                cmd('volumeSet', '음량 [VOL] 설정하기', {VOL: numArg(255)}),
                 rep('bpmRead', 'BPM'),
                 '---',
                 bool('buttonPressed', '버튼 [BTN]이 눌렸습니까?', {BTN: menuArg('buttons', 'A')}),
@@ -216,7 +217,7 @@ class SejongLabMicrobitBlocks {
                     acceptReporters: false,
                     items: menuItems([['크게', 'loud'], ['조용하게', 'quiet']])
                 },
-                buttons: {acceptReporters: false, items: menuItems([['A'], ['B']])},
+                buttons: {acceptReporters: false, items: menuItems([['A'], ['B'], ['A+B', 'AB']])},
                 gestures: {
                     acceptReporters: false,
                     items: menuItems([
@@ -443,7 +444,13 @@ class SejongLabMicrobitBlocks {
     }
 
     matrixShow (args) {
-        const pattern = Cast.toString(args.PATTERN).replace(/[^0-9,]/g, '');
+        // Matrix field value is 25 chars; older projects stored comma rows.
+        const raw = Cast.toString(args.PATTERN).replace(/[^0-9,]/g, '');
+        const rows = raw.includes(',') ? raw.split(',') :
+            (raw.padEnd(25, '0').match(/.{5}/g) || []);
+        const pattern = rows.slice(0, 5)
+            .map(row => row.padEnd(5, '0').slice(0, 5))
+            .join(',');
         return this.bus.send(`MB_MATRIX_SHOW:${pattern}`);
     }
 
@@ -500,6 +507,10 @@ class SejongLabMicrobitBlocks {
 
     musicStop () {
         return this.bus.send('MB_MUSIC_STOP');
+    }
+
+    volumeSet (args) {
+        return this.bus.send(`MB_VOLUME:${clamp(args.VOL, 0, 255)}`);
     }
 
     bpmRead () {

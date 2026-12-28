@@ -46,8 +46,12 @@ const sensorExpr = (blocks, block) => {
     if (!block) return null;
     const m = (name, fallback) => menu(blocks, block, name, fallback);
     switch (block.opcode) {
-    case 'sejongMicrobit_buttonPressed':
-        return `button_${m('BTN', 'A').toLowerCase()}.is_pressed()`;
+    case 'sejongMicrobit_buttonPressed': {
+        const btn = m('BTN', 'A');
+        return btn === 'AB' ?
+            '(button_a.is_pressed() and button_b.is_pressed())' :
+            `button_${btn.toLowerCase()}.is_pressed()`;
+    }
     case 'sejongMicrobit_pinTouched':
         return `pin${m('PIN', '0')}.is_touched()`;
     case 'sejongMicrobit_logoTouched':
@@ -172,8 +176,10 @@ const convertBlock = (blocks, block, level, ctx) => {
         ];
     }
     case 'sejongMicrobit_matrixShow': {
-        const rows = str(blocks, block, 'PATTERN', '01010,11111,11111,01110,00100')
-            .split(',')
+        const rawPattern = str(blocks, block, 'PATTERN', '0101011111111110111000100')
+            .replace(/[^0-9,]/g, '');
+        const rows = (rawPattern.includes(',') ? rawPattern.split(',') :
+            (rawPattern.padEnd(25, '0').match(/.{5}/g) || []))
             .map(row => row
                 .replace(/[^0-9]/g, '')
                 .padEnd(5, '0')
@@ -208,6 +214,8 @@ const convertBlock = (blocks, block, level, ctx) => {
         return one(`music.set_tempo(bpm=music.get_tempo()[1] + ${Math.round(n('DELTA', 20))})`);
     case 'sejongMicrobit_musicStop':
         return one('music.stop()');
+    case 'sejongMicrobit_volumeSet':
+        return one(`set_volume(${Math.max(0, Math.min(255, Math.round(n('VOL', 255))))})`);
     case 'sejongMicrobit_pinMode': {
         const mode = m('MODE', 'OUTPUT');
         if (mode === 'INPUT_PULLUP') return one(`pin${m('PIN', '0')}.set_pull(pin${m('PIN', '0')}.PULL_UP)`);
@@ -275,7 +283,9 @@ const generateMicrobitPython = vm => {
     const header = [
         '# 세종랩 플랫폼 다운로드 모드에서 변환된 마이크로비트 V2 프로그램입니다.',
         'from microbit import *',
-        'import music'
+        'import music',
+        'speaker.on()',
+        'set_volume(255)'
     ];
     if (ctx.radio) header.push('import radio');
     return {

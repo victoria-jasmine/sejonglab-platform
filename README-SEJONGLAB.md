@@ -37,7 +37,7 @@
     진행률이 시리얼 수신 패널에 표시됩니다.
 - **세종랩 ESP32-S3** 확장 블록 (`packages/scratch-vm/src/extensions/sejonglab_esp32s3`)
   - UNIHIKER K10식 블록 세트: 시리얼, 핀(P0~P21), 시스템, 화면, 센서, LED, 오디오, AI
-- **세종랩 마이크로비트 V2** 확장 블록 51개 (`packages/scratch-vm/src/extensions/sejonglab_microbit`)
+- **세종랩 마이크로비트 V2** 확장 블록 52개 (`packages/scratch-vm/src/extensions/sejonglab_microbit`)
   - Mind+식 블록 세트를 모두 한국어로: 이벤트(버튼/포트 연결/자세/로고 터치/소리 감지),
     핀, 시리얼, 시스템, LED 매트릭스, 음악(내장 스피커), 온보드 센서, 무선 통신(라디오)
   - 스크래치 기본 micro:bit 확장(BLE/Scratch Link, V1 기준)과 달리

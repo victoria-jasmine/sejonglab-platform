@@ -34,7 +34,7 @@ poll.register(sys.stdin, uselect.POLLIN)
 serial_queue = []      # 시리얼 패널 등에서 들어온 일반 텍스트 줄
 radio_on = False
 brightness = 9
-last_button = {'A': False, 'B': False}
+last_button = {'A': False, 'B': False, 'AB': False}
 last_touch = {0: False, 1: False, 2: False}
 last_gesture = ''
 last_logo = False
@@ -141,7 +141,9 @@ def handle(line):
         wait = field(parts, 3, '0') == '1'
         pin_name = field(parts, 1, 'speaker')
         if pin_name == 'speaker':
-            # V2 내장 스피커 (핀을 지정하지 않으면 내장 스피커로 재생)
+            # V2 내장 스피커를 명시적으로 켜고 음량을 확보합니다.
+            speaker.on()
+            set_volume(255)
             music.play(song, wait=wait)
         else:
             music.play(song, pin=get_pin(int(pin_name)), wait=wait)
@@ -156,6 +158,8 @@ def handle(line):
             duration = int(beats)
         pin_name = field(parts, 1, 'speaker')
         if pin_name == 'speaker':
+            speaker.on()
+            set_volume(255)
             music.play(['%s:%s' % (note, duration)], wait=False)
         else:
             music.play(['%s:%s' % (note, duration)],
@@ -167,6 +171,9 @@ def handle(line):
     elif cmd == 'MB_BPM_SET':
         music.set_tempo(bpm=int(field(parts, 1, '120')))
         send('OK:MB_BPM_SET')
+    elif cmd == 'MB_VOLUME':
+        set_volume(max(0, min(255, int(field(parts, 1, '255')))))
+        send('OK:MB_VOLUME')
     elif cmd == 'MB_MUSIC_STOP':
         music.stop()
         send('OK:MB_MUSIC_STOP')
@@ -174,7 +181,12 @@ def handle(line):
         send('SENSOR:MB_BPM:%d' % music.get_tempo()[1])
     elif cmd == 'MB_BUTTON':
         btn = field(parts, 1, 'A')
-        pressed = button_a.is_pressed() if btn == 'A' else button_b.is_pressed()
+        if btn == 'AB':
+            pressed = button_a.is_pressed() and button_b.is_pressed()
+        elif btn == 'A':
+            pressed = button_a.is_pressed()
+        else:
+            pressed = button_b.is_pressed()
         send('SENSOR:MB_BUTTON_%s:%d' % (btn, 1 if pressed else 0))
     elif cmd == 'MB_TOUCH':
         num = int(field(parts, 1, '0'))
@@ -237,8 +249,10 @@ def handle(line):
 
 def poll_events():
     global last_gesture, last_logo
-    for name, button in (('A', button_a), ('B', button_b)):
-        pressed = button.is_pressed()
+    states = {'A': button_a.is_pressed(), 'B': button_b.is_pressed()}
+    states['AB'] = states['A'] and states['B']
+    for name in ('A', 'B', 'AB'):
+        pressed = states[name]
         if pressed != last_button[name]:
             last_button[name] = pressed
             send('EVENT:MB_BUTTON_%s:%d' % (name, 1 if pressed else 0))
@@ -272,6 +286,8 @@ def poll_events():
             send('EVENT:MB_RADIO:%s' % message)
 
 
+speaker.on()
+set_volume(255)
 send('READY')
 buffer = ''
 while True:
