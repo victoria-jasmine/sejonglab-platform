@@ -13,6 +13,10 @@
 #      노란 불이 깜빡이다 멈추면 설치 완료입니다.
 #   4. 플랫폼 '장치 추가'로 마이크로비트 포트를 골라 연결합니다.
 #
+# 주의: 업로드 모드 프로그램(sejonglab-program.hex)을 MICROBIT 드라이브에
+# 복사하면 이 실시간 펌웨어가 그 프로그램으로 교체됩니다. 실시간 모드를
+# 다시 쓰려면 sejonglab-microbit.hex를 다시 복사해야 합니다.
+#
 # 주의:
 #   - 이 펌웨어는 마이크로비트 V2 전용입니다. 내장 스피커, 마이크(소리 레벨/감지),
 #     로고 터치 센서 같은 V2 기능을 사용합니다.
@@ -64,7 +68,11 @@ def handle(line):
     parts = line.split(':')
     cmd = parts[0]
 
-    if cmd == 'MB_PIN_MODE':
+    if cmd == 'MB_PING':
+        # 플랫폼이 연결 직후 실시간 펌웨어가 살아 있는지 확인할 때 씁니다.
+        # 업로드 모드 프로그램으로 교체된 보드는 이 응답을 하지 않습니다.
+        send('READY')
+    elif cmd == 'MB_PIN_MODE':
         pin = get_pin(int(field(parts, 1, '0')))
         mode = field(parts, 2)
         if mode == 'INPUT_PULLUP':
@@ -291,18 +299,22 @@ set_volume(255)
 send('READY')
 buffer = ''
 while True:
-    if poll.poll(50):
-        char = sys.stdin.read(1)
-        if char in ('\n', '\r'):
-            if buffer:
-                try:
-                    handle(buffer)
-                except Exception as error:
-                    # 명령 하나의 오류로 펌웨어 전체가 멈추지 않게 합니다.
-                    send('ERROR:%s' % error)
-                buffer = ''
-        elif char:
-            buffer += char
+    # 들어온 글자를 한 번에 모두 읽어 명령을 처리한 뒤 이벤트를 폴링합니다.
+    # 한 글자씩 읽고 매번 이벤트를 폴링하면 긴 명령 처리 중에 버튼
+    # 이벤트 전송이 그만큼 늦어집니다.
+    if poll.poll(20):
+        while poll.poll(0):
+            char = sys.stdin.read(1)
+            if char in ('\n', '\r'):
+                if buffer:
+                    try:
+                        handle(buffer)
+                    except Exception as error:
+                        # 명령 하나의 오류로 펌웨어 전체가 멈추지 않게 합니다.
+                        send('ERROR:%s' % error)
+                    buffer = ''
+            elif char >= ' ':
+                buffer += char
     try:
         poll_events()
     except Exception:

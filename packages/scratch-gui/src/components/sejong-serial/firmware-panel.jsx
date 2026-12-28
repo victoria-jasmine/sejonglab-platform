@@ -306,7 +306,11 @@ const FirmwarePanel = () => {
                             <li>{'아래 버튼으로 sejonglab-microbit.hex 파일을 내려받아요.'}</li>
                             <li>{'내려받은 .hex 파일을 MICROBIT 드라이브에 복사해요. ' +
                                 '노란 불이 깜빡이다 멈추면 설치 완료예요. (main.py 파일은 복사해도 동작하지 않아요)'}</li>
-                            <li>{'"장치 추가" 버튼으로 마이크로비트 포트를 골라 연결해요.'}</li>
+                            <li>{'"장치 추가" 버튼으로 마이크로비트 포트를 골라 연결해요. ' +
+                                '시리얼 수신에 READY가 보이면 실시간 모드를 쓸 수 있어요.'}</li>
+                            <li>{'업로드 모드 프로그램(sejonglab-program.hex)을 복사하면 이 실시간 ' +
+                                '펌웨어가 그 프로그램으로 교체돼요. 실시간 모드를 다시 쓰려면 ' +
+                                'sejonglab-microbit.hex를 다시 복사해야 해요.'}</li>
                         </ol>
                     ) : (
                         <ol className={styles.firmwareSteps}>

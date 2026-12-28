@@ -67,7 +67,9 @@ const UploadPanel = ({vm}) => {
                     ` 미지원 블록은 주석으로 표시됐어요: ${microbit.unsupported.join(', ')}` : '';
                 setStatus('마이크로비트 V2 프로그램 sejonglab-program.hex를 내려받았어요. ' +
                     '마이크로비트를 USB로 연결하면 나타나는 MICROBIT 드라이브에 복사하면 ' +
-                    `노란 불이 깜빡인 뒤 자동으로 실행돼요.${unsupportedText}`);
+                    '노란 불이 깜빡인 뒤 자동으로 실행돼요. 이 프로그램을 복사하면 실시간 ' +
+                    '펌웨어가 교체되므로, 실시간 모드를 다시 쓰려면 펌웨어 업로드에서 ' +
+                    `sejonglab-microbit.hex를 다시 복사해 주세요.${unsupportedText}`);
             } catch (error) {
                 setStatus(`마이크로비트 프로그램 파일 만들기에 실패했어요: ${(error && error.message) || error}`);
             }

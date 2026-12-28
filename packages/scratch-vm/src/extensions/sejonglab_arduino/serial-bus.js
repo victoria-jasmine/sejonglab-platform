@@ -81,7 +81,39 @@ const createBus = () => {
             bus.port = port;
             bus.readLoop();
             bus.emit();
+            bus.probeMicrobit();
             return true;
+        },
+        // A micro:bit running an upload-mode program hex no longer has
+        // the realtime firmware on it (the program replaced it), so
+        // blocks and event hats silently do nothing. Detect that case
+        // by USB ID, ping for the firmware's READY reply, and explain
+        // the fix in the serial panel instead of failing silently.
+        probeMicrobit () {
+            const port = bus.port;
+            if (!port || typeof port.getInfo !== 'function') return;
+            let info;
+            try {
+                info = port.getInfo();
+            } catch {
+                return;
+            }
+            // micro:bit DAPLink interface: VID 0x0D28, PID 0x0204.
+            if (!info || info.usbVendorId !== 0x0D28 || info.usbProductId !== 0x0204) return;
+            const reply = bus.waitForLine('READY', 3000);
+            bus.send('MB_PING', {force: true});
+            setTimeout(() => {
+                if (bus.port === port) bus.send('MB_PING', {force: true});
+            }, 1000);
+            reply.then(line => {
+                if (!line && bus.port === port) {
+                    bus.handleLine('[안내] 마이크로비트에서 실시간 펌웨어 응답이 없어요. ' +
+                        '업로드 모드 프로그램(sejonglab-program.hex)을 복사하면 실시간 펌웨어가 ' +
+                        '그 프로그램으로 교체돼요. 실시간 모드를 쓰려면 "펌웨어 업로드"에서 ' +
+                        'sejonglab-microbit.hex를 다시 내려받아 MICROBIT 드라이브에 복사한 뒤 ' +
+                        '다시 연결해 주세요.');
+                }
+            });
         },
         async disconnect () {
             if (!bus.port) return;
