@@ -27,13 +27,21 @@
 #   - 시리얼 출력 블록의 텍스트는 플랫폼 시리얼 수신 패널에 그대로 표시됩니다.
 
 from microbit import *
+
+# USB 시리얼은 uart로 주고받습니다. 마이크로비트 MicroPython에는
+# uselect 모듈이 없어서 sys.stdin 폴링 방식은 부팅 즉시 죽습니다.
+uart.init(baudrate=115200)
+
+
+def send(line):
+    uart.write(line + '\n')
+
+
+# 다른 초기화가 실패해도 플랫폼이 펌웨어 생존을 알 수 있게 가장 먼저 알립니다.
+send('READY')
+
 import music
 import radio
-import sys
-import uselect
-
-poll = uselect.poll()
-poll.register(sys.stdin, uselect.POLLIN)
 
 serial_queue = []      # 시리얼 패널 등에서 들어온 일반 텍스트 줄
 radio_on = False
@@ -42,10 +50,6 @@ last_button = {'A': False, 'B': False, 'AB': False}
 last_touch = {0: False, 1: False, 2: False}
 last_gesture = ''
 last_logo = False
-
-
-def send(line):
-    sys.stdout.write(line + '\n')
 
 
 def get_pin(num):
@@ -294,28 +298,40 @@ def poll_events():
             send('EVENT:MB_RADIO:%s' % message)
 
 
-speaker.on()
-set_volume(255)
+try:
+    speaker.on()
+    set_volume(255)
+except Exception:
+    pass
 send('READY')
-buffer = ''
+buffer = b''
 while True:
-    # 들어온 글자를 한 번에 모두 읽어 명령을 처리한 뒤 이벤트를 폴링합니다.
-    # 한 글자씩 읽고 매번 이벤트를 폴링하면 긴 명령 처리 중에 버튼
-    # 이벤트 전송이 그만큼 늦어집니다.
-    if poll.poll(20):
-        while poll.poll(0):
-            char = sys.stdin.read(1)
-            if char in ('\n', '\r'):
-                if buffer:
+    # 들어온 바이트를 한 번에 모두 읽어 줄 단위로 명령을 처리한 뒤
+    # 이벤트를 폴링합니다. uart 수신 버퍼가 64바이트뿐이라 자주 읽어야
+    # 긴 명령이 유실되지 않습니다.
+    try:
+        if uart.any():
+            data = uart.read()
+            if data:
+                buffer += data
+                while b'\n' in buffer:
+                    raw, buffer = buffer.split(b'\n', 1)
+                    raw = raw.strip()
+                    if not raw:
+                        continue
                     try:
-                        handle(buffer)
+                        line = raw.decode('utf-8')
+                    except Exception:
+                        continue
+                    try:
+                        handle(line)
                     except Exception as error:
                         # 명령 하나의 오류로 펌웨어 전체가 멈추지 않게 합니다.
                         send('ERROR:%s' % error)
-                    buffer = ''
-            elif char >= ' ':
-                buffer += char
+    except Exception:
+        pass
     try:
         poll_events()
     except Exception:
         pass
+    sleep(20)
