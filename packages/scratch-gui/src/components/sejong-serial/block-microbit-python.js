@@ -214,6 +214,10 @@ const convertBlock = (blocks, block, level, ctx) => {
     }
     case 'sejongMicrobit_matrixText':
         return one(`display.scroll(${textExpr(blocks, block, 'TEXT', 'hello')})`);
+    case 'sejongMicrobit_matrixNumber': {
+        const expr = sensorExpr(blocks, inputBlock(blocks, block, 'NUM'));
+        return one(`display.scroll(str(${expr || n('NUM', 123)}))`);
+    }
     case 'sejongMicrobit_matrixStop':
     case 'sejongMicrobit_matrixClear':
         return one('display.clear()');

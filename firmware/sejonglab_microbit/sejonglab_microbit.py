@@ -127,6 +127,11 @@ def handle(line):
     elif cmd == 'MB_MATRIX_TEXT':
         display.scroll(':'.join(parts[1:]), wait=False, loop=False)
         send('OK:MB_MATRIX_TEXT')
+    elif cmd == 'MB_MATRIX_NUMBER':
+        value = float(field(parts, 1, '0'))
+        text = str(int(value)) if value == int(value) else str(value)
+        display.scroll(text, wait=False, loop=False)
+        send('OK:MB_MATRIX_NUMBER')
     elif cmd == 'MB_MATRIX_STOP':
         display.clear()
         send('OK:MB_MATRIX_STOP')

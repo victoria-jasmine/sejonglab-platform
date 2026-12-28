@@ -146,6 +146,7 @@ class SejongLabMicrobitBlocks {
                     PATTERN: {type: ArgumentType.MATRIX, defaultValue: '0101011111111110111000100'}
                 }),
                 cmd('matrixText', '문자 표시하기 [TEXT]', {TEXT: strArg('Hello!')}),
+                cmd('matrixNumber', '숫자 [NUM] 표시하기', {NUM: numArg(123)}),
                 cmd('matrixStop', '애니메이션 중지'),
                 cmd('matrixPixel', '[STATE] 좌표 x: [X], y: [Y]', {
                     STATE: menuArg('pixelStates', '1'),
@@ -456,6 +457,10 @@ class SejongLabMicrobitBlocks {
 
     matrixText (args) {
         return this.bus.send(`MB_MATRIX_TEXT:${clean(args.TEXT)}`);
+    }
+
+    matrixNumber (args) {
+        return this.bus.send(`MB_MATRIX_NUMBER:${Cast.toNumber(args.NUM)}`);
     }
 
     matrixStop () {
