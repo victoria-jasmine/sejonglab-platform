@@ -61,7 +61,7 @@ class FieldMatrix extends FieldBitmap {
    * @returns The new field instance.
    */
   static fromJson(options: FieldMatrixConfig): FieldMatrix {
-    return new FieldMatrix(options.matrix, undefined, options)
+    return new FieldMatrix(options.matrix ?? Blockly.Field.SKIP_SETUP, undefined, options)
   }
 
   /**
