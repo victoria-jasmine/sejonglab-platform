@@ -656,9 +656,12 @@ class SejongLabEsp32S3Blocks {
         // whichever hat is polled first swallow the other's transition.
         const hatKey = util && util.thread && util.thread.topBlock ?
             `${util.target.id}:${util.thread.topBlock}` : `${btn}:${want}`;
-        if (this._lastButtonSeq[hatKey] === event.seq) return false;
-        this._lastButtonSeq[hatKey] = event.seq;
-        return event.value === want;
+        // Count transitions to the wanted value: a press and release
+        // arriving between two polls must not collapse into one value.
+        const valueSeq = event.valueSeqs ? (event.valueSeqs[want] || 0) : event.seq;
+        if (this._lastButtonSeq[hatKey] === valueSeq) return false;
+        this._lastButtonSeq[hatKey] = valueSeq;
+        return valueSeq > 0;
     }
 
     async buttonPressed (args) {

@@ -442,9 +442,13 @@ class SejongLabEsp32Blocks {
         // watching the same pin each get their transition.
         const hatKey = util && util.thread && util.thread.topBlock ?
             `${util.target.id}:${util.thread.topBlock}` : `touch:${pin}`;
-        if (this._lastEventSeq[hatKey] === event.seq) return false;
-        this._lastEventSeq[hatKey] = event.seq;
-        return event.value === '1';
+        // Count presses, not just the latest value: a short tap sends
+        // press then release between two polls, and looking only at the
+        // latest value would miss the press entirely.
+        const pressSeq = event.valueSeqs ? (event.valueSeqs['1'] || 0) : event.seq;
+        if (this._lastEventSeq[hatKey] === pressSeq) return false;
+        this._lastEventSeq[hatKey] = pressSeq;
+        return pressSeq > 0;
     }
 
     async touchPressed (args) {

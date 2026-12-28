@@ -342,9 +342,13 @@ class SejongLabMicrobitBlocks {
         // otherwise swallow each other's transitions.
         const hatKey = util && util.thread && util.thread.topBlock ?
             `${util.target.id}:${util.thread.topBlock}` : `${key}:${wantValue}`;
-        if (this._lastSeq[hatKey] === event.seq) return false;
-        this._lastSeq[hatKey] = event.seq;
-        return wantValue === null || typeof wantValue === 'undefined' || event.value === wantValue;
+        // Count events carrying the wanted value: two transitions
+        // arriving between polls must not collapse into the latest one.
+        const valueSeq = (wantValue === null || typeof wantValue === 'undefined' || !event.valueSeqs) ?
+            event.seq : (event.valueSeqs[wantValue] || 0);
+        if (this._lastSeq[hatKey] === valueSeq) return false;
+        this._lastSeq[hatKey] = valueSeq;
+        return valueSeq > 0;
     }
 
     connect () {

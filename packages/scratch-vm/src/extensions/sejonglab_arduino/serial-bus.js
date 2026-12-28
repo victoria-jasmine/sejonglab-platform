@@ -168,8 +168,13 @@ const createBus = () => {
                 waiters.forEach(resolve => resolve(value[2]));
             } else if (event) {
                 const key = event[1];
-                const prev = bus.events[key] || {value: '', seq: 0};
-                bus.events[key] = {value: event[2], seq: prev.seq + 1};
+                const prev = bus.events[key] || {value: '', seq: 0, valueSeqs: {}};
+                // Count events per value as well as overall: a press and
+                // release arriving between two hat polls would otherwise
+                // collapse into the release and the press would be lost.
+                const valueSeqs = Object.assign({}, prev.valueSeqs);
+                valueSeqs[event[2]] = (valueSeqs[event[2]] || 0) + 1;
+                bus.events[key] = {value: event[2], seq: prev.seq + 1, valueSeqs};
             } else if (line.startsWith('BT:')) {
                 bus.btValue = line.slice(3);
                 bus.btSeq++;
