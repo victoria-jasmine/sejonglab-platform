@@ -76,9 +76,24 @@ const sensorExpr = (blocks, block) => {
         return `pin${m('PIN', '0')}.read_analog()`;
     case 'sejongMicrobit_millis':
         return 'running_time()';
+    case 'sejongMicrobit_bpmRead':
+        return 'music.get_tempo()[1]';
+    case 'sejongMicrobit_radioValue':
+        return '_sejong_radio_value';
     default:
         return null;
     }
+};
+
+/** Map a text input (literal, reporter, or join) to a MicroPython string expression. */
+const textExpr = (blocks, block, name, fallback) => {
+    const child = inputBlock(blocks, block, name);
+    if (child && child.opcode === 'operator_join') {
+        return `(${textExpr(blocks, child, 'STRING1', '')} + ${textExpr(blocks, child, 'STRING2', '')})`;
+    }
+    const expr = sensorExpr(blocks, child);
+    if (expr) return `str(${expr})`;
+    return pyStr(str(blocks, block, name, fallback));
 };
 
 const compareOps = {operator_gt: '>', operator_lt: '<', operator_equals: '=='};
@@ -138,8 +153,14 @@ const convertBlock = (blocks, block, level, ctx) => {
             `${pad}for _ in range(${Math.round(n('TIMES', 10))}):`,
             ...substack(blocks, block, 'SUBSTACK', level + 1, ctx)
         ];
-    case 'control_forever':
-        return [`${pad}while True:`, ...substack(blocks, block, 'SUBSTACK', level + 1, ctx)];
+    case 'control_forever': {
+        const lines = [`${pad}while True:`];
+        if (ctx.hasEvents && !ctx.inHandler) {
+            lines.push(`${pad}    _sejong_poll_events()`);
+            ctx.pollInjected = true;
+        }
+        return [...lines, ...substack(blocks, block, 'SUBSTACK', level + 1, ctx)];
+    }
     case 'control_if':
     case 'control_if_else': {
         const cond = conditionExpr(blocks, inputBlock(blocks, block, 'CONDITION'));
@@ -162,7 +183,9 @@ const convertBlock = (blocks, block, level, ctx) => {
             ctx.unsupported.push(op);
             return [];
         }
-        return [`${pad}while not (${cond}):`, `${pad}    sleep(50)`];
+        const lines = [`${pad}while not (${cond}):`];
+        if (ctx.hasEvents && !ctx.inHandler) lines.push(`${pad}    _sejong_poll_events()`);
+        return [...lines, `${pad}    sleep(50)`];
     }
     case 'control_repeat_until': {
         const cond = conditionExpr(blocks, inputBlock(blocks, block, 'CONDITION'));
@@ -170,10 +193,9 @@ const convertBlock = (blocks, block, level, ctx) => {
             ctx.unsupported.push(op);
             return substack(blocks, block, 'SUBSTACK', level, ctx);
         }
-        return [
-            `${pad}while not (${cond}):`,
-            ...substack(blocks, block, 'SUBSTACK', level + 1, ctx)
-        ];
+        const lines = [`${pad}while not (${cond}):`];
+        if (ctx.hasEvents && !ctx.inHandler) lines.push(`${pad}    _sejong_poll_events()`);
+        return [...lines, ...substack(blocks, block, 'SUBSTACK', level + 1, ctx)];
     }
     case 'sejongMicrobit_matrixShow': {
         const rawPattern = str(blocks, block, 'PATTERN', '0101011111111110111000100')
@@ -191,7 +213,7 @@ const convertBlock = (blocks, block, level, ctx) => {
         return one(`display.show(Image(${pyStr(rows.slice(0, 5).join(':'))}))`);
     }
     case 'sejongMicrobit_matrixText':
-        return one(`display.scroll(${pyStr(str(blocks, block, 'TEXT', 'hello'))})`);
+        return one(`display.scroll(${textExpr(blocks, block, 'TEXT', 'hello')})`);
     case 'sejongMicrobit_matrixStop':
     case 'sejongMicrobit_matrixClear':
         return one('display.clear()');
@@ -228,7 +250,7 @@ const convertBlock = (blocks, block, level, ctx) => {
     case 'sejongMicrobit_analogWrite':
         return one(`pin${m('PIN', '0')}.write_analog(${Math.round(n('VALUE', 666))})`);
     case 'sejongMicrobit_serialWrite':
-        return one(`print(${pyStr(str(blocks, block, 'TEXT', '안녕'))})`);
+        return one(`print(${textExpr(blocks, block, 'TEXT', '안녕')})`);
     case 'sejongMicrobit_compassCalibrate':
         return one('compass.calibrate()');
     case 'sejongMicrobit_radioGroup':
@@ -241,7 +263,7 @@ const convertBlock = (blocks, block, level, ctx) => {
         ctx.radio = true;
         return [
             `${pad}radio.on()`,
-            `${pad}radio.send(${pyStr(str(blocks, block, 'TEXT', '안녕'))})`
+            `${pad}radio.send(${textExpr(blocks, block, 'TEXT', '안녕')})`
         ];
     default:
         ctx.unsupported.push(op);
@@ -249,37 +271,122 @@ const convertBlock = (blocks, block, level, ctx) => {
     }
 };
 
+const eventHatOpcodes = new Set([
+    'sejongMicrobit_whenButton',
+    'sejongMicrobit_whenPinConnected',
+    'sejongMicrobit_whenGesture',
+    'sejongMicrobit_whenLogoTouched',
+    'sejongMicrobit_whenSound',
+    'sejongMicrobit_whenRadio'
+]);
+
+/** Polling condition for an event hat, or null for the radio hat. */
+const eventCondition = (blocks, block) => {
+    const m = (name, fallback) => menu(blocks, block, name, fallback);
+    switch (block.opcode) {
+    case 'sejongMicrobit_whenButton': {
+        const btn = m('BTN', 'A');
+        return btn === 'AB' ?
+            '(button_a.is_pressed() and button_b.is_pressed())' :
+            `button_${btn.toLowerCase()}.is_pressed()`;
+    }
+    case 'sejongMicrobit_whenPinConnected':
+        return `pin${m('PIN', '0')}.is_touched()`;
+    case 'sejongMicrobit_whenGesture':
+        return `accelerometer.current_gesture() == ${pyStr(m('POSE', 'face up'))}`;
+    case 'sejongMicrobit_whenLogoTouched':
+        return 'pin_logo.is_touched()';
+    case 'sejongMicrobit_whenSound':
+        return `microphone.current_event() == SoundEvent.${m('LEVEL', 'loud').toUpperCase()}`;
+    default:
+        return null;
+    }
+};
+
 /**
  * Build a MicroPython program from the micro:bit start stack (the
- * upload-mode entry point), else the green-flag stack, else the
- * first micro:bit stack.
+ * upload-mode entry point) and green-flag stacks, plus every event
+ * hat stack (button, logo, gesture, sound, radio) as a polling loop
+ * so hats keep working after the main stack finishes.
  * @returns {{code: string, unsupported: string[]} | null} null when the
  * project has no micro:bit blocks.
  */
 const generateMicrobitPython = vm => {
     const targets = (vm && vm.runtime && vm.runtime.targets) || [];
     let hasMicrobit = false;
+    const mainStacks = [];
+    const eventStacks = [];
     for (const target of targets) {
         const blocks = (target.blocks && target.blocks._blocks) || {};
         if (Object.values(blocks).some(block => block.opcode.startsWith('sejongMicrobit_'))) {
             hasMicrobit = true;
         }
-    }
-    const findStack = predicate => {
-        for (const target of targets) {
-            const blocks = (target.blocks && target.blocks._blocks) || {};
-            const topLevel = Object.values(blocks).filter(block => block.topLevel);
-            const found = topLevel.find(predicate);
-            if (found) return {blocks, startId: found.id};
+        for (const block of Object.values(blocks).filter(b => b.topLevel)) {
+            if (block.opcode === 'sejongMicrobit_whenStart' ||
+                block.opcode === 'event_whenflagclicked') {
+                mainStacks.push({blocks, startId: block.id});
+            } else if (eventHatOpcodes.has(block.opcode)) {
+                eventStacks.push({blocks, hat: block});
+            }
         }
-        return null;
+    }
+    if (!hasMicrobit || (!mainStacks.length && !eventStacks.length)) return null;
+    const ctx = {
+        unsupported: [],
+        radio: eventStacks.some(({hat}) => hat.opcode === 'sejongMicrobit_whenRadio') ||
+            targets.some(target => Object.values((target.blocks && target.blocks._blocks) || {})
+                .some(block => block.opcode === 'sejongMicrobit_radioValue')),
+        hasEvents: eventStacks.length > 0,
+        inHandler: false,
+        pollInjected: false
     };
-    const chosen = findStack(block => block.opcode === 'sejongMicrobit_whenStart') ||
-        findStack(block => block.opcode === 'event_whenflagclicked') ||
-        findStack(block => block.opcode.startsWith('sejongMicrobit_'));
-    if (!hasMicrobit || !chosen) return null;
-    const ctx = {unsupported: [], radio: false};
-    const body = convertStack(chosen.blocks, chosen.startId, 0, ctx);
+    // Event handlers first so the main stack can poll them from loops.
+    const eventLines = [];
+    if (eventStacks.length) {
+        eventStacks.forEach(({blocks, hat}, index) => {
+            ctx.inHandler = true;
+            const handlerBody = hat.next ? convertStack(blocks, hat.next, 1, ctx) : [];
+            ctx.inHandler = false;
+            eventLines.push(
+                `_sejong_prev_${index} = False`,
+                `def _sejong_event_${index}():`,
+                ...(handlerBody.length ? handlerBody : ['    pass']),
+                ''
+            );
+        });
+        eventLines.push('def _sejong_poll_events():');
+        eventStacks.forEach(({blocks, hat}, index) => {
+            if (hat.opcode === 'sejongMicrobit_whenRadio') {
+                eventLines.push(
+                    '    global _sejong_radio_value',
+                    '    _sejong_radio_msg = radio.receive()',
+                    '    if _sejong_radio_msg is not None:',
+                    '        _sejong_radio_value = _sejong_radio_msg',
+                    `        _sejong_event_${index}()`
+                );
+                return;
+            }
+            eventLines.push(
+                `    global _sejong_prev_${index}`,
+                `    _sejong_now_${index} = ${eventCondition(blocks, hat)}`,
+                `    if _sejong_now_${index} and not _sejong_prev_${index}:`,
+                `        _sejong_event_${index}()`,
+                `    _sejong_prev_${index} = _sejong_now_${index}`
+            );
+        });
+        eventLines.push('');
+    }
+    const body = [];
+    for (const stack of mainStacks) {
+        body.push(...convertStack(stack.blocks, stack.startId, 0, ctx));
+    }
+    if (eventStacks.length && !ctx.pollInjected) {
+        body.push(
+            'while True:',
+            '    _sejong_poll_events()',
+            '    sleep(20)'
+        );
+    }
     const header = [
         '# 세종랩 플랫폼 다운로드 모드에서 변환된 마이크로비트 V2 프로그램입니다.',
         'from microbit import *',
@@ -287,9 +394,10 @@ const generateMicrobitPython = vm => {
         'speaker.on()',
         'set_volume(255)'
     ];
-    if (ctx.radio) header.push('import radio');
+    if (ctx.radio) header.push('import radio', 'radio.on()', "_sejong_radio_value = ''");
+    const program = [...eventLines, ...(body.length ? body : ['# 블록을 배치하면 여기에 변환됩니다.'])];
     return {
-        code: [...header, '', ...(body.length ? body : ['# 블록을 배치하면 여기에 변환됩니다.']), ''].join('\n'),
+        code: [...header, '', ...program, ''].join('\n'),
         unsupported: [...new Set(ctx.unsupported)]
     };
 };
