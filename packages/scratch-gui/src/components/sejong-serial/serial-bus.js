@@ -214,6 +214,36 @@ const createBus = () => {
                 bus.emit();
             }
         },
+        // Wait for a reply line. Register the wait BEFORE sending the
+        // command: searching `lines` afterwards misses replies once the
+        // 200-line cap starts dropping old entries, and a fast reply can
+        // also land before the search begins. Resolves with the matched
+        // line, or null on timeout. `match` is an exact string, an array
+        // of exact strings, or a predicate function.
+        waitForLine (match, timeoutMs = 2000) {
+            return new Promise(resolve => {
+                let seenSeq = bus.rxSeq;
+                let done = false;
+                let timer = null;
+                let unsubscribe = () => {};
+                const finish = value => {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    unsubscribe();
+                    resolve(value);
+                };
+                timer = setTimeout(() => finish(null), timeoutMs);
+                unsubscribe = bus.subscribe(() => {
+                    if (bus.rxSeq === seenSeq) return;
+                    seenSeq = bus.rxSeq;
+                    const line = bus.lastLine;
+                    const hit = typeof match === 'function' ? match(line) :
+                        (Array.isArray(match) ? match.includes(line) : line === match);
+                    if (hit) finish(line);
+                });
+            });
+        },
         clearLines () {
             bus.lines = [];
             bus.emit();

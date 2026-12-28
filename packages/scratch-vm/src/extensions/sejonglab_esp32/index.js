@@ -356,46 +356,49 @@ class SejongLabEsp32Blocks {
         return this.bus.send('E32_OLED_CLEAR');
     }
 
-    waitForLine (expected, timeoutMs) {
-        const start = this.bus.lines.length;
-        return new Promise(resolve => {
-            const deadline = Date.now() + timeoutMs;
-            const check = () => {
-                if (this.bus.lines.slice(start).includes(expected)) {
-                    resolve(true);
-                } else if (Date.now() > deadline) {
-                    resolve(false);
-                } else {
-                    setTimeout(check, 20);
-                }
-            };
-            check();
-        });
-    }
-
     async oledImageSend (bytes) {
         if (!this.bus.isConnected()) return false;
+        // Register each reply wait before sending its command, so a fast
+        // ACK cannot slip past unnoticed.
+        const beginReply = this.bus.waitForLine(
+            ['OK:E32_OLED_IMG_BEGIN', 'UNSUPPORTED:E32_OLED_IMG_BEGIN'], 2000);
         await this.bus.send(`E32_OLED_IMG_BEGIN:128:64:${bytes.length}`);
+        const begin = await beginReply;
+        if (!begin) {
+            this.bus.handleLine('[OLED 이미지] 전송 실패: 보드 응답이 없어요');
+            return false;
+        }
+        if (begin.startsWith('UNSUPPORTED')) {
+            this.bus.handleLine(
+                '[OLED 이미지] OLED를 찾지 못했어요. 배선(SDA 22, SCL 21)과 전원, ' +
+                '기본 ESP32 펌웨어를 최신으로 올렸는지 확인해 주세요');
+            return false;
+        }
         const chunkSize = 96;
         for (let offset = 0; offset < bytes.length; offset += chunkSize) {
             const chunk = bytes.subarray(offset, offset + chunkSize);
+            const ackReply = this.bus.waitForLine(
+                [`OK:E32_OLED_IMG_DATA:${offset}`, 'UNSUPPORTED:E32_OLED_IMG_DATA'],
+                2000);
             await this.bus.send(
                 `E32_OLED_IMG_DATA:${offset}:${bytesToBase64(chunk)}`);
-            const ack = await this.waitForLine(
-                `OK:E32_OLED_IMG_DATA:${offset}`, 2000);
+            const ack = await ackReply;
             const percent = Math.round(
                 Math.min(offset + chunkSize, bytes.length) / bytes.length * 100);
             this.bus.handleLine(`[OLED 이미지] 전송 중 ${percent}%`);
-            if (!ack) {
+            if (!ack || ack.startsWith('UNSUPPORTED')) {
                 this.bus.handleLine('[OLED 이미지] 전송 실패: 보드 응답이 없어요');
                 return false;
             }
         }
+        const doneReply = this.bus.waitForLine(
+            ['OK:E32_OLED_IMG', 'UNSUPPORTED:E32_OLED_IMG'], 2000);
         await this.bus.send('E32_OLED_IMG_END');
-        const done = await this.waitForLine('OK:E32_OLED_IMG', 2000);
-        this.bus.handleLine(done ?
+        const done = await doneReply;
+        const shown = Boolean(done && done.startsWith('OK'));
+        this.bus.handleLine(shown ?
             '[OLED 이미지] 표시 완료' : '[OLED 이미지] 표시 실패');
-        return done;
+        return shown;
     }
 
     oledImage () {

@@ -78,27 +78,18 @@ const UploadPanel = ({vm}) => {
         const totalBytes = lines.join('\n').length;
         setDownloading(true);
         try {
-            const startIndex = bus.lines.length;
             await bus.send(`PROG_BEGIN:${lines.length}:${totalBytes}`, {force: true});
             for (let i = 0; i < lines.length; i++) {
                 // Sequential sends keep the board receive buffer from overflowing.
                 await bus.send(`PROG_LINE:${i}:${lines[i]}`, {force: true});
                 setStatus(`장치에 다운로드 중… ${Math.round(((i + 1) / lines.length) * 100)}%`);
             }
+            // Register the reply wait before sending PROG_END so the saved
+            // confirmation cannot be missed.
+            const savedReply = bus.waitForLine(
+                line => line.startsWith('SENSOR:PROG_SAVED:'), 4000);
             await bus.send('PROG_END', {force: true});
-            const saved = await new Promise(resolve => {
-                const deadline = Date.now() + 4000;
-                const check = () => {
-                    const found = bus.lines.slice(startIndex)
-                        .some(line => line.startsWith('SENSOR:PROG_SAVED:'));
-                    if (found || Date.now() > deadline) {
-                        resolve(found);
-                    } else {
-                        setTimeout(check, 100);
-                    }
-                };
-                check();
-            });
+            const saved = Boolean(await savedReply);
             const unsupportedText = unsupported.length ?
                 ` 미지원 블록은 제외됐어요: ${unsupported.join(', ')}` : '';
             const sizeText = totalBytes > 400 ?
