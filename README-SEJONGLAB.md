@@ -237,10 +237,12 @@ Web Serial은 PC Chrome·Edge에서만 동작하며, 포트 선택은 사용자 
 
 학생 사용 순서:
 
-1. 플랫폼 상단 **펌웨어 업로드** → **마이크로비트** 선택 → `main.py` 파일 내려받기
-2. 마이크로비트를 USB로 연결하면 나타나는 **MICROBIT 드라이브**에 `main.py` 복사
-   (또는 micro:bit Python 편집기 python.microbit.org 에서 붙여넣고 다운로드)
-3. 보드가 자동으로 재시작되면 **장치 추가**로 마이크로비트 포트 선택해 연결
+1. 플랫폼 상단 **펌웨어 업로드** → **마이크로비트** 선택 → `sejonglab-microbit.hex` 파일 내려받기
+2. 마이크로비트 V2를 USB로 연결하면 나타나는 **MICROBIT 드라이브**에 `.hex` 파일 복사.
+   노란 불이 깜빡이다 멈추면 설치 완료. (MICROBIT 드라이브는 `.hex`만 받으며,
+   `main.py`를 그대로 복사하면 아무 일도 일어나지 않습니다. 플랫폼이 공식
+   MicroPython V2 hex에 펌웨어를 넣어 `.hex`로 만들어 줍니다.)
+3. **장치 추가**로 마이크로비트 포트 선택해 연결
 4. 확장 추가에서 **세종랩 마이크로비트 V2** 카드 선택
 
 - 프로토콜: `MB_` 접두 텍스트 명령, 115200 baud.
@@ -342,8 +344,9 @@ Web Serial은 PC Chrome·Edge에서만 동작하며, 포트 선택은 사용자 
   `UNTIL:<센서식>:<비교>:<값>`.
 - 기존 .ino 변환/다운로드도 업로드 패널에 그대로 있습니다.
 - 마이크로비트 V2 다운로드 모드: 업로드 패널의 **장치에 다운로드**를 누르면
-  블록이 MicroPython 코드(`main.py`)로 변환되어 내려받아집니다.
-  MICROBIT 드라이브에 복사하면 전원을 켤 때 자동 실행됩니다.
+  블록이 MicroPython 코드로 변환되어 MicroPython hex에 담긴
+  `sejonglab-program.hex`로 내려받아집니다.
+  MICROBIT 드라이브에 복사하면 노란 불이 깜빡인 뒤 자동 실행됩니다.
   (WebUSB(DAPLink) 직접 플래싱은 하지 않고 파일 복사 방식을 씁니다.)
   이벤트 hat 블록(버튼 눌렸을 때 등)은 다운로드 변환에서 미지원이며,
   조건 블록으로 바꿔 쓰거나 실시간 모드를 사용하세요.
@@ -355,7 +358,7 @@ Web Serial은 PC Chrome·Edge에서만 동작하며, 포트 선택은 사용자 
 | 아두이노 우노 | Web Serial 실시간 명령 | 프로그램 저장 방식(EEPROM, 전원 켜면 자동 실행) |
 | 기본 ESP32 | Web Serial 실시간 명령 | 프로그램 저장 방식(Preferences, 전원 켜면 자동 실행) |
 | ESP32-S3 | Web Serial 실시간 명령 | 프로그램 저장 방식(Preferences, 전원 켜면 자동 실행) |
-| 마이크로비트 V2 | USB Web Serial `MB_` 명령 실시간 제어 | 블록→MicroPython 변환, `main.py`를 MICROBIT 드라이브에 복사 |
+| 마이크로비트 V2 | USB Web Serial `MB_` 명령 실시간 제어 | 블록→MicroPython 변환 후 `.hex`로 만들어 MICROBIT 드라이브에 복사 |
 | 허스키렌즈 | 보드(우노/ESP32)를 거쳐 `HL_` 명령 | 보드 저장 프로그램 안에서 `HL_` 명령 실행 |
 
 ## 빌드와 실행

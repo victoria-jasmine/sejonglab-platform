@@ -85,6 +85,35 @@ if (microbitPy) {
     console.log(`microbit-firmware.js: ${source.length} chars`);
 }
 
+// micro:bit V2 base MicroPython hex (official release, e.g.
+// micropython-microbit-v2.1.2.hex from the MicroPython for micro:bit
+// project). The MICROBIT drive only accepts .hex files, so the GUI
+// injects main.py into this hex with @microbit/microbit-fs and the
+// student copies the resulting .hex. Split into <1 MB chunk files
+// like the ESP32 variants; microbit-hex.js is the manifest.
+const microbitHex = option('--microbit-hex');
+if (microbitHex) {
+    const hex = fs.readFileSync(microbitHex, 'utf8');
+    const chunks = [];
+    for (let offset = 0; offset < hex.length; offset += 650000) {
+        chunks.push(hex.slice(offset, offset + 650000));
+    }
+    for (const file of fs.readdirSync(outDir)) {
+        if (/^microbit-hex-\d+\.js$/.test(file)) fs.unlinkSync(path.join(outDir, file));
+    }
+    chunks.forEach((chunk, index) => {
+        const body = `${header(`MicroPython for micro:bit V2 base hex, chunk ${index + 1}/${chunks.length}`)}` +
+            `module.exports = ${JSON.stringify(chunk)};\n`;
+        const outFile = `microbit-hex-${index + 1}.js`;
+        fs.writeFileSync(path.join(outDir, outFile), body);
+        console.log(`${outFile}: ${body.length} chars`);
+    });
+    const manifest = `${header('MicroPython for micro:bit V2 base hex')}` +
+        `module.exports = {\n    chunkCount: ${chunks.length}\n};\n`;
+    fs.writeFileSync(path.join(outDir, 'microbit-hex.js'), manifest);
+    console.log(`microbit-hex.js: manifest for ${chunks.length} chunks`);
+}
+
 // Classic ESP32 keeps its bootloader at 0x1000; ESP32-S3 family at 0x0.
 const readEsp32Images = (dir, sketch, bootloaderAddress = 0x0) => [
     {file: `${sketch}.ino.bootloader.bin`, address: bootloaderAddress},

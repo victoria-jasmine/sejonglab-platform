@@ -4,11 +4,14 @@
 # 응답: SENSOR:<키>:<숫자> / VALUE:<키>:<문자열> / EVENT:<키>:<값>
 #
 # 설치 방법 (학생용):
-#   1. 플랫폼 상단 '펌웨어 업로드'에서 마이크로비트를 골라 이 파일을 내려받습니다.
-#   2. 마이크로비트를 USB로 연결하면 MICROBIT 드라이브가 나타납니다.
-#   3. 내려받은 파일을 main.py 이름으로 MICROBIT 드라이브에 복사합니다.
-#      (또는 micro:bit Python 편집기 python.microbit.org 에서 코드를 붙여넣고 다운로드)
-#   4. 복사가 끝나면 보드가 자동으로 재시작되고, 플랫폼 '장치 추가'로 연결합니다.
+#   1. 플랫폼 상단 '펌웨어 업로드'에서 마이크로비트를 골라
+#      sejonglab-microbit.hex 파일을 내려받습니다.
+#      (MICROBIT 드라이브는 .hex 파일만 받습니다. 이 .py 파일을 그대로
+#       복사하면 아무 일도 일어나지 않습니다.)
+#   2. 마이크로비트 V2를 USB로 연결하면 MICROBIT 드라이브가 나타납니다.
+#   3. 내려받은 .hex 파일을 MICROBIT 드라이브에 복사합니다.
+#      노란 불이 깜빡이다 멈추면 설치 완료입니다.
+#   4. 플랫폼 '장치 추가'로 마이크로비트 포트를 골라 연결합니다.
 #
 # 주의:
 #   - 이 펌웨어는 마이크로비트 V2 전용입니다. 내장 스피커, 마이크(소리 레벨/감지),
@@ -276,8 +279,15 @@ while True:
         char = sys.stdin.read(1)
         if char in ('\n', '\r'):
             if buffer:
-                handle(buffer)
+                try:
+                    handle(buffer)
+                except Exception as error:
+                    # 명령 하나의 오류로 펌웨어 전체가 멈추지 않게 합니다.
+                    send('ERROR:%s' % error)
                 buffer = ''
         elif char:
             buffer += char
-    poll_events()
+    try:
+        poll_events()
+    except Exception:
+        pass

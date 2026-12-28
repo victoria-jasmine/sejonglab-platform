@@ -1,7 +1,8 @@
 /**
  * Convert micro:bit V2 blocks to a standalone MicroPython program for
- * download mode. The student saves the result as main.py on the MICROBIT
- * drive; the board then runs it on power-up without the platform.
+ * download mode. The result becomes main.py inside a MicroPython .hex
+ * (see microbit-hex.js); the student copies that .hex to the MICROBIT
+ * drive and the board runs it on power-up without the platform.
  * (Realtime mode instead sends MB_ commands over USB Web Serial.)
  * Unsupported blocks are collected and reported.
  */
@@ -273,7 +274,6 @@ const generateMicrobitPython = vm => {
     const body = convertStack(chosen.blocks, chosen.startId, 0, ctx);
     const header = [
         '# 세종랩 플랫폼 다운로드 모드에서 변환된 마이크로비트 V2 프로그램입니다.',
-        '# 이 파일을 main.py 이름으로 MICROBIT 드라이브에 복사하세요.',
         'from microbit import *',
         'import music'
     ];

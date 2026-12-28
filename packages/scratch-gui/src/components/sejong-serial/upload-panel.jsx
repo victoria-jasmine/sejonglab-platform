@@ -5,6 +5,7 @@ import {getSerialBus} from './serial-bus.js';
 import {generateSketch} from './block-codegen.js';
 import {generateProgram} from './block-program.js';
 import {generateMicrobitPython} from './block-microbit-python.js';
+import {buildMicrobitHex} from './microbit-hex.js';
 import styles from './sejong-serial.css';
 
 const downloadText = (filename, text) => {
@@ -54,16 +55,22 @@ const UploadPanel = ({vm}) => {
 
     const [downloading, setDownloading] = useState(false);
     const handleDownloadToDevice = useCallback(async () => {
-        // micro:bit V2: convert blocks to MicroPython and download main.py
-        // for copying to the MICROBIT drive (no WebUSB flashing).
+        // micro:bit V2: convert blocks to MicroPython, inject it into
+        // the MicroPython base hex, and download the .hex for copying
+        // to the MICROBIT drive (the drive ignores bare .py files).
         const microbit = generateMicrobitPython(vm);
         if (microbit) {
-            downloadText('main.py', microbit.code);
-            const unsupportedText = microbit.unsupported.length ?
-                ` 미지원 블록은 주석으로 표시됐어요: ${microbit.unsupported.join(', ')}` : '';
-            setStatus('마이크로비트 V2 프로그램 main.py를 내려받았어요. ' +
-                '마이크로비트를 USB로 연결하면 나타나는 MICROBIT 드라이브에 복사하면 ' +
-                `전원을 켤 때 자동으로 실행돼요.${unsupportedText}`);
+            try {
+                const hex = await buildMicrobitHex(microbit.code);
+                downloadText('sejonglab-program.hex', hex);
+                const unsupportedText = microbit.unsupported.length ?
+                    ` 미지원 블록은 주석으로 표시됐어요: ${microbit.unsupported.join(', ')}` : '';
+                setStatus('마이크로비트 V2 프로그램 sejonglab-program.hex를 내려받았어요. ' +
+                    '마이크로비트를 USB로 연결하면 나타나는 MICROBIT 드라이브에 복사하면 ' +
+                    `노란 불이 깜빡인 뒤 자동으로 실행돼요.${unsupportedText}`);
+            } catch (error) {
+                setStatus(`마이크로비트 프로그램 파일 만들기에 실패했어요: ${(error && error.message) || error}`);
+            }
             return;
         }
         const {lines, unsupported} = generateProgram(vm);

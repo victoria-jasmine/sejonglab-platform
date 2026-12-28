@@ -4,6 +4,7 @@ import classNames from 'classnames';
 import {getSerialBus} from './serial-bus.js';
 import {flashUnoFirmware, parseIntelHex} from './stk500.js';
 import {flashEsp32Firmware} from './esp32-flash.js';
+import {buildMicrobitHex} from './microbit-hex.js';
 import styles from './sejong-serial.css';
 
 const base64ToBytes = base64 => {
@@ -175,18 +176,30 @@ const FirmwarePanel = () => {
     const handleSelectMicrobit = useCallback(() => setBoard('microbit'), []);
 
     const handleDownloadMicrobit = useCallback(async () => {
-        const firmwareModule = await import('./firmware/microbit-firmware.js');
-        const firmware = firmwareModule.default || firmwareModule;
-        const blob = new Blob([firmware.source], {type: 'text/x-python'});
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'main.py';
-        link.click();
-        URL.revokeObjectURL(url);
-        setStatus('done');
-        setProgress(100);
-        setMessage('main.py 파일을 내려받았어요. MICROBIT 드라이브에 복사한 뒤 "장치 추가"로 연결해 보세요.');
+        // The MICROBIT drive only accepts .hex files, so the firmware
+        // script is injected into the MicroPython V2 base hex and the
+        // student copies the resulting .hex (a bare main.py copy does
+        // nothing on a stock board).
+        try {
+            const firmwareModule = await import('./firmware/microbit-firmware.js');
+            const firmware = firmwareModule.default || firmwareModule;
+            const hex = await buildMicrobitHex(firmware.source);
+            const blob = new Blob([hex], {type: 'text/plain'});
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'sejonglab-microbit.hex';
+            link.click();
+            URL.revokeObjectURL(url);
+            setStatus('done');
+            setProgress(100);
+            setMessage('sejonglab-microbit.hex 파일을 내려받았어요. ' +
+                'MICROBIT 드라이브에 복사하면 노란 불이 깜빡이며 설치돼요. ' +
+                '끝나면 "장치 추가"로 연결해 보세요.');
+        } catch (error) {
+            setStatus('error');
+            setMessage(`마이크로비트 펌웨어 파일 만들기에 실패했어요: ${(error && error.message) || error}`);
+        }
     }, []);
 
     return (
@@ -289,9 +302,10 @@ const FirmwarePanel = () => {
                     </div>
                     {board === 'microbit' ? (
                         <ol className={styles.firmwareSteps}>
-                            <li>{'마이크로비트를 USB 케이블로 PC에 연결해요. MICROBIT 드라이브가 나타나요.'}</li>
-                            <li>{'아래 버튼으로 main.py 파일을 내려받아요.'}</li>
-                            <li>{'내려받은 main.py를 MICROBIT 드라이브에 복사해요. 보드가 자동으로 재시작돼요.'}</li>
+                            <li>{'마이크로비트 V2를 USB 케이블로 PC에 연결해요. MICROBIT 드라이브가 나타나요.'}</li>
+                            <li>{'아래 버튼으로 sejonglab-microbit.hex 파일을 내려받아요.'}</li>
+                            <li>{'내려받은 .hex 파일을 MICROBIT 드라이브에 복사해요. ' +
+                                '노란 불이 깜빡이다 멈추면 설치 완료예요. (main.py 파일은 복사해도 동작하지 않아요)'}</li>
                             <li>{'"장치 추가" 버튼으로 마이크로비트 포트를 골라 연결해요.'}</li>
                         </ol>
                     ) : (
