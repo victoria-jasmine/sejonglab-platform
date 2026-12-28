@@ -59,6 +59,8 @@ import sejongJsonIconURL from './sejongJson/sejong-json.svg';
 import sejongJsonInsetIconURL from './sejongJson/sejong-json-small.svg';
 import sejongApiIconURL from './sejongApi/sejong-api.svg';
 import sejongApiInsetIconURL from './sejongApi/sejong-api-small.svg';
+import sejongWifiIconURL from './sejongWifi/sejong-wifi.svg';
+import sejongWifiInsetIconURL from './sejongWifi/sejong-wifi-small.svg';
 import faceSensingInsetIconURL from './faceSensing/faceSensing-small.svg';
 
 export default [
@@ -117,6 +119,15 @@ export default [
         insetIconURL: sejongApiInsetIconURL,
         description: '날씨 같은 외부 API 데이터를 가져와 JSON 블록으로 읽고 장치 화면에 표시해요. ' +
             '브라우저 접근(CORS)을 허용하지 않는 API는 가져올 수 없어요.',
+        featured: true
+    },
+    {
+        name: '세종랩 Wi-Fi',
+        extensionId: 'sejongWifi',
+        iconURL: sejongWifiIconURL,
+        insetIconURL: sejongWifiInsetIconURL,
+        description: 'ESP32 보드를 Wi-Fi에 연결하고 보드에서 직접 HTTP 요청을 보내요. ' +
+            '다운로드 모드에서도 동작해요.',
         featured: true
     },
     {

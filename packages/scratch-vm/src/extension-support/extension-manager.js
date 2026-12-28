@@ -32,6 +32,7 @@ const builtinExtensions = {
     sejongHuskyLens: () => require('../extensions/sejonglab_huskylens'),
     sejongJson: () => require('../extensions/sejonglab_json'),
     sejongApi: () => require('../extensions/sejonglab_api'),
+    sejongWifi: () => require('../extensions/sejonglab_wifi'),
     // Legacy ID from the first SejongLab board extension; same blocks.
     sejongEsp32: () => require('../extensions/sejonglab_arduino')
 };

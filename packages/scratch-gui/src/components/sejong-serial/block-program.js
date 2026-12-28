@@ -112,6 +112,10 @@ const sensorExpr = (blocks, block) => {
     case 'sejongHuskyLens_idTotalCount':
         return `HL_ID_TOTAL:${clamp(num(blocks, block, 'ID', 1), 0, 255)}:` +
             `${menu(blocks, block, 'TYPE', 'frame')}`;
+    case 'sejongWifi_wifiConnected':
+        return 'NET_WIFI_CONNECTED';
+    case 'sejongWifi_httpStatus':
+        return 'NET_HTTP_STATUS';
     default:
         return null;
     }
@@ -151,6 +155,9 @@ const deviceCommand = (blocks, block) => {
     const m = (name, fallback) => menu(blocks, block, name, fallback);
     const n = (name, fallback) => num(blocks, block, name, fallback);
     const s = (name, fallback) => str(blocks, block, name, fallback).replace(/:/g, ' ');
+    // Wi-Fi/HTTP values keep ':' (URLs, headers); tabs are the NET_
+    // protocol separator, so they cannot appear inside a value.
+    const r = (name, fallback) => str(blocks, block, name, fallback).replace(/\t/g, ' ');
     switch (op) {
     // Arduino
     case 'sejongArduino_digitalWrite':
@@ -273,6 +280,19 @@ const deviceCommand = (blocks, block) => {
     case 'sejongHuskyLens_takePhoto': return `HL_PHOTO:${m('KIND', 'photo')}`;
     case 'sejongHuskyLens_modelSaveLoad':
         return `HL_MODEL:${m('MODE', 'save')}:${clamp(n('N', 0), 0, 4)}`;
+    // Wi-Fi / HTTP (board-side, ESP32 family)
+    case 'sejongWifi_wifiConnect':
+        return `NET_WIFI_CONNECT:${r('SSID', 'yourSSID')}\t${r('PASS', 'yourPASSWD')}`;
+    case 'sejongWifi_wifiDisconnect': return 'NET_WIFI_DISCONNECT';
+    case 'sejongWifi_wifiAp':
+        return `NET_WIFI_AP:${r('SSID', 'yourSSID')}\t${r('PASS', 'yourPASSWD')}`;
+    case 'sejongWifi_httpParam':
+        return `NET_HTTP_PARAM:${r('KEY', 'key')}\t${r('VALUE', 'value')}`;
+    case 'sejongWifi_httpHeader':
+        return `NET_HTTP_HEADER:${r('TEXT', 'Content-Type: application/json')}`;
+    case 'sejongWifi_httpRequest':
+        return `NET_HTTP_REQUEST:${m('METHOD', 'GET')}:` +
+            `${clamp(n('TIMEOUT', 10000), 1000, 60000)}:${r('URL', 'https://example.com')}`;
     default:
         return null;
     }
@@ -396,6 +416,7 @@ const generateProgram = vm => {
             block.opcode.startsWith('sejongArduino_') ||
             block.opcode.startsWith('sejongEsp32Basic_') ||
             block.opcode.startsWith('sejongEsp32S3_') ||
+            block.opcode.startsWith('sejongWifi_') ||
             block.opcode.startsWith('sejongHuskyLens_'));
     if (!chosen) return {lines: [], unsupported: []};
     const lines = convertStack(chosen.blocks, chosen.startId, ctx);

@@ -32,6 +32,9 @@
 
 #include <Wire.h>
 #include <Preferences.h>
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <Adafruit_NeoPixel.h>
 #include <DHT.h>
 #include <Adafruit_GFX.h>
@@ -96,6 +99,229 @@ void replySensor(const String &key, float value) {
   Serial.print(':');
   if (value == (long)value) Serial.println((long)value);
   else Serial.println(value, 1);
+}
+
+
+// ---- Wi-Fi / HTTP (세종랩 Wi-Fi 확장, NET_ 프로토콜) ----
+// 보드가 직접 Wi-Fi에 연결하고 HTTP 요청을 보냅니다. 다운로드 모드
+// 프로그램에서도 같은 명령이 실행됩니다. 계정/비밀번호와 파라미터
+// 키/값은 콜론이 들어갈 수 있어 탭으로 구분합니다.
+String netHttpParams;   // "키\t값\n" 목록, 요청 후 비움
+String netHttpHeaders;  // "이름: 값\n" 목록, 요청 후 비움
+String netHttpBody = "";
+int netHttpStatus = 0;
+int netLastError = 0;
+
+String netUrlEncode(const String &text) {
+  String out;
+  for (unsigned int i = 0; i < text.length(); i++) {
+    char c = text[i];
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+        (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' ||
+        c == '~') {
+      out += c;
+    } else if (c == ' ') {
+      out += '+';
+    } else {
+      char buf[4];
+      snprintf(buf, sizeof(buf), "%%%02X", (uint8_t)c);
+      out += buf;
+    }
+  }
+  return out;
+}
+
+// 응답 본문을 한 줄 프로토콜에 실을 수 있게 이스케이프합니다.
+String netEscapeBody(const String &text) {
+  String out;
+  for (unsigned int i = 0; i < text.length(); i++) {
+    char c = text[i];
+    if (c == '\\') out += "\\\\";
+    else if (c == '\n') out += "\\n";
+    else if (c == '\r') out += "\\r";
+    else out += c;
+  }
+  return out;
+}
+
+void netReplyValue(const String &key, const String &value) {
+  Serial.print(F("VALUE:"));
+  Serial.print(key);
+  Serial.print(':');
+  Serial.println(value);
+}
+
+// "명령:앞부분\t뒷부분"에서 탭 앞뒤를 나눕니다.
+bool netSplitTab(const String &line, String &head, String &tail) {
+  int colon = line.indexOf(':');
+  int tab = line.indexOf('\t');
+  if (colon < 0 || tab < 0) return false;
+  head = line.substring(colon + 1, tab);
+  tail = line.substring(tab + 1);
+  return true;
+}
+
+bool handleNetCommand(const String &line) {
+  if (!line.startsWith("NET_")) return false;
+
+  if (line.startsWith("NET_WIFI_CONNECT:")) {
+    String ssid, pass;
+    if (!netSplitTab(line, ssid, pass) || ssid.length() == 0) {
+      Serial.println(F("UNSUPPORTED:NET_WIFI_CONNECT"));
+      return true;
+    }
+    WiFi.mode((WiFi.getMode() & WIFI_AP) ? WIFI_AP_STA : WIFI_STA);
+    WiFi.begin(ssid.c_str(), pass.length() ? pass.c_str() : nullptr);
+    uint32_t deadline = millis() + 20000;
+    while (WiFi.status() != WL_CONNECTED && millis() < deadline) {
+      delay(200);
+    }
+    if (WiFi.status() == WL_CONNECTED) {
+      netLastError = 0;
+      Serial.println(F("OK:NET_WIFI_CONNECT"));
+    } else {
+      netLastError = (int)WiFi.status();
+      Serial.println(F("UNSUPPORTED:NET_WIFI_CONNECT"));
+    }
+  } else if (line == "NET_WIFI_CONNECTED") {
+    Serial.print(F("SENSOR:NET_WIFI_CONNECTED:"));
+    Serial.println(WiFi.status() == WL_CONNECTED ? 1 : 0);
+  } else if (line == "NET_WIFI_DISCONNECT") {
+    WiFi.disconnect();
+    Serial.println(F("OK:NET_WIFI_DISCONNECT"));
+  } else if (line.startsWith("NET_WIFI_CONFIG:")) {
+    String item = fieldText(line, 0);
+    String value = "";
+    if (item == "IP") value = WiFi.localIP().toString();
+    else if (item == "SSID") value = WiFi.SSID();
+    else if (item == "MAC") value = WiFi.macAddress();
+    else if (item == "RSSI") value = String(WiFi.RSSI());
+    else if (item == "GATEWAY") value = WiFi.gatewayIP().toString();
+    netReplyValue("NET_WIFI_CONFIG_" + item, value);
+  } else if (line.startsWith("NET_WIFI_AP:")) {
+    String ssid, pass;
+    if (!netSplitTab(line, ssid, pass) || ssid.length() == 0) {
+      Serial.println(F("UNSUPPORTED:NET_WIFI_AP"));
+      return true;
+    }
+    WiFi.mode((WiFi.getMode() & WIFI_STA) ? WIFI_AP_STA : WIFI_AP);
+    // 비밀번호는 8자 이상일 때만 적용됩니다(짧으면 열린 AP).
+    bool ok = WiFi.softAP(ssid.c_str(),
+                          pass.length() >= 8 ? pass.c_str() : nullptr);
+    Serial.println(ok ? F("OK:NET_WIFI_AP") : F("UNSUPPORTED:NET_WIFI_AP"));
+  } else if (line == "NET_WIFI_AP_IP") {
+    netReplyValue("NET_WIFI_AP_IP", WiFi.softAPIP().toString());
+  } else if (line == "NET_WIFI_DEBUG") {
+    netReplyValue("NET_WIFI_DEBUG",
+                  "상태 " + String((int)WiFi.status()) + " IP " +
+                  WiFi.localIP().toString() + " 신호 " +
+                  String(WiFi.RSSI()) + " AP " +
+                  WiFi.softAPIP().toString());
+  } else if (line == "NET_WIFI_ERROR") {
+    netReplyValue("NET_WIFI_ERROR", String(netLastError));
+  } else if (line.startsWith("NET_HTTP_PARAM:")) {
+    String key, value;
+    if (netSplitTab(line, key, value) && key.length()) {
+      netHttpParams += key + "\t" + value + "\n";
+    }
+    Serial.println(F("OK:NET_HTTP_PARAM"));
+  } else if (line.startsWith("NET_HTTP_HEADER:")) {
+    String header = line.substring(16);
+    header.trim();
+    if (header.length()) netHttpHeaders += header + "\n";
+    Serial.println(F("OK:NET_HTTP_HEADER"));
+  } else if (line.startsWith("NET_HTTP_REQUEST:")) {
+    String method = fieldText(line, 0);
+    int timeout = constrain(fieldInt(line, 1), 1000, 60000);
+    String url = fieldRest(line, 1);
+    url.trim();
+    // 파라미터를 쿼리 문자열(GET) 또는 폼 본문(POST)으로 만듭니다.
+    String query;
+    int start = 0;
+    while (start < (int)netHttpParams.length()) {
+      int nl = netHttpParams.indexOf('\n', start);
+      if (nl < 0) break;
+      String pair = netHttpParams.substring(start, nl);
+      int tab = pair.indexOf('\t');
+      if (tab > 0) {
+        if (query.length()) query += '&';
+        query += netUrlEncode(pair.substring(0, tab)) + "=" +
+                 netUrlEncode(pair.substring(tab + 1));
+      }
+      start = nl + 1;
+    }
+    bool post = method == "POST";
+    if (!post && query.length()) {
+      url += (url.indexOf('?') >= 0 ? "&" : "?") + query;
+    }
+    WiFiClient plainClient;
+    WiFiClientSecure secureClient;
+    secureClient.setInsecure();
+    HTTPClient http;
+    bool began = url.startsWith("https://") ?
+        http.begin(secureClient, url) : http.begin(plainClient, url);
+    if (!began) {
+      netHttpStatus = 0;
+      netLastError = -1;
+      netHttpBody = "";
+      netHttpParams = "";
+      netHttpHeaders = "";
+      Serial.println(F("UNSUPPORTED:NET_HTTP_REQUEST"));
+      return true;
+    }
+    http.setTimeout(timeout);
+    http.setConnectTimeout(min(timeout, 10000));
+    bool hasContentType = false;
+    start = 0;
+    while (start < (int)netHttpHeaders.length()) {
+      int nl = netHttpHeaders.indexOf('\n', start);
+      if (nl < 0) break;
+      String header = netHttpHeaders.substring(start, nl);
+      int colon = header.indexOf(':');
+      if (colon > 0) {
+        String name = header.substring(0, colon);
+        String value = header.substring(colon + 1);
+        name.trim();
+        value.trim();
+        if (name.equalsIgnoreCase("Content-Type")) hasContentType = true;
+        http.addHeader(name, value);
+      }
+      start = nl + 1;
+    }
+    if (post && !hasContentType) {
+      http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+    }
+    int code = post ? http.POST(query) : http.GET();
+    netHttpStatus = code;
+    netLastError = code < 0 ? code : 0;
+    netHttpBody = code > 0 ? http.getString() : "";
+    if (netHttpBody.length() > 4096) {
+      netHttpBody = netHttpBody.substring(0, 4096);
+    }
+    http.end();
+    netHttpParams = "";
+    netHttpHeaders = "";
+    Serial.print(F("SENSOR:NET_HTTP_STATUS:"));
+    Serial.println(netHttpStatus);
+    Serial.println(F("OK:NET_HTTP_REQUEST"));
+  } else if (line == "NET_HTTP_STATUS") {
+    Serial.print(F("SENSOR:NET_HTTP_STATUS:"));
+    Serial.println(netHttpStatus);
+  } else if (line.startsWith("NET_HTTP_READ:")) {
+    String mode = fieldText(line, 0);
+    String text = netHttpBody;
+    if (mode != "ALL") {
+      int nl = text.indexOf('\n');
+      if (nl >= 0) text = text.substring(0, nl);
+      text.trim();
+    }
+    netReplyValue("NET_HTTP_READ_" + mode, netEscapeBody(text));
+  } else {
+    int colon = line.indexOf(':');
+    Serial.print(F("UNSUPPORTED:"));
+    Serial.println(colon < 0 ? line : line.substring(0, colon));
+  }
+  return true;
 }
 
 // ---- 네오픽셀 ----
@@ -466,6 +692,10 @@ float progEvalSensor(const String &expr) {
     if (channel == "B") return tcsRgb[2];
     return 0;
   }
+  if (expr == "NET_WIFI_CONNECTED") {
+    return WiFi.status() == WL_CONNECTED ? 1 : 0;
+  }
+  if (expr == "NET_HTTP_STATUS") return netHttpStatus;
   return 0;
 }
 
@@ -636,6 +866,7 @@ void handleLine(String line) {
   line.trim();
   if (line.length() == 0) return;
   if (handleProgramCommand(line)) return;
+  if (handleNetCommand(line)) return;
 
   if (line.startsWith("E32_PIN_MODE:")) {
     int pin = fieldInt(line, 0);

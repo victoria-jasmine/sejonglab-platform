@@ -9,8 +9,9 @@
  *   arduino-cli compile \
  *     --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=4M,PartitionScheme=default \
  *     --output-dir /tmp/fw-esp32s3 firmware/sejonglab_esp32s3
- *   arduino-cli compile --fqbn esp32:esp32:esp32 \
+ *   arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app \
  *     --output-dir /tmp/fw-esp32 firmware/sejonglab_esp32
+ *   (huge_app: Wi-Fi/HTTP/TLS가 기본 파티션 1.25MB에 들어가지 않음)
  *   node firmware/embed-firmware.js \
  *     --uno /tmp/fw-uno/sejonglab_arduino.ino.hex \
  *     --esp32basic-dir /tmp/fw-esp32 \
@@ -182,7 +183,7 @@ const embedChunkedVariant = (dir, sketch, baseName, label, bootloaderAddress) =>
 const esp32BasicDir = option('--esp32basic-dir');
 if (esp32BasicDir) {
     embedChunkedVariant(esp32BasicDir, 'sejonglab_esp32', 'esp32-firmware',
-        'sejonglab_esp32.ino (esp32:esp32:esp32, basic ESP32 board)', 0x1000);
+        'sejonglab_esp32.ino (esp32:esp32:esp32, PartitionScheme=huge_app)', 0x1000);
 }
 
 const esp32Dir = option('--esp32-dir');
