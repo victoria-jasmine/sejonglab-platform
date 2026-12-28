@@ -53,6 +53,7 @@ const convertBlock = (blocks, block, level, ctx) => {
     const one = text => [`${pad}${text}`];
     switch (op) {
     case 'event_whenflagclicked':
+    case 'sejongEsp32Basic_whenStart':
     case 'sejongEsp32S3_whenStart':
     case 'sejongArduino_whenStart':
     case 'sejongHuskyLens_whenStart':
@@ -195,10 +196,12 @@ const generateSketch = vm => {
             .filter(block => block.topLevel)
             .forEach(block => {
                 if (block.opcode === 'event_whenflagclicked' ||
+                    block.opcode === 'sejongEsp32Basic_whenStart' ||
                     block.opcode === 'sejongEsp32S3_whenStart' ||
                     block.opcode === 'sejongArduino_whenStart' ||
                     block.opcode === 'sejongHuskyLens_whenStart' ||
                     block.opcode.startsWith('sejongArduino_') ||
+                    block.opcode.startsWith('sejongEsp32Basic_') ||
                     block.opcode.startsWith('sejongEsp32S3_')) {
                     body.push(...convertStack(blocks, block.id, 1, ctx));
                 }

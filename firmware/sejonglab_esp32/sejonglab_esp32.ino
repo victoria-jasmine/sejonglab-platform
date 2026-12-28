@@ -168,6 +168,7 @@ bool oledInit(int sda, int scl) {
 uint8_t oledImgBuffer[1024];
 int oledImgReceived = 0;
 bool oledImgActive = false;
+bool oledImgShown = false;
 
 int base64Value(char c) {
   if (c >= 'A' && c <= 'Z') return c - 'A';
@@ -244,6 +245,31 @@ void touchPinMode(int pin) {
 bool touchPressedRead(int pin) {
   touchPinMode(pin);
   return digitalRead(pin) == HIGH;
+}
+
+// TTP224 outputs are already conditioned, so a light debounce is
+// enough: two consecutive equal reads 5ms apart. A heavier filter
+// (3 reads at 10ms) swallowed short taps entirely.
+void touchPoll() {
+  static uint32_t lastPoll = 0;
+  if (millis() - lastPoll < 5) return;
+  lastPoll = millis();
+  for (int i = 0; i < 4; i++) {
+    bool pressed = digitalRead(TOUCH_PINS[i]) == HIGH;
+    if (pressed == touchCandidate[i]) {
+      if (touchStableCount[i] < 2) touchStableCount[i]++;
+    } else {
+      touchCandidate[i] = pressed;
+      touchStableCount[i] = 1;
+    }
+    if (touchStableCount[i] >= 2 && touchCandidate[i] != touchLast[i]) {
+      touchLast[i] = touchCandidate[i];
+      Serial.print(F("EVENT:E32_TOUCH_"));
+      Serial.print(TOUCH_PINS[i]);
+      Serial.print(':');
+      Serial.println(touchLast[i] ? 1 : 0);
+    }
+  }
 }
 
 // ---- 블루투스(BLE Nordic UART) ----
@@ -723,6 +749,7 @@ void handleLine(String line) {
   } else if (line.startsWith("E32_OLED_IMG_BEGIN:")) {
     if (!oledReady) oledInit(22, 21);
     oledImgActive = oledReady && fieldInt(line, 2) == 1024;
+    oledImgShown = false;
     oledImgReceived = 0;
     memset(oledImgBuffer, 0, sizeof(oledImgBuffer));
     Serial.println(oledImgActive ? F("OK:E32_OLED_IMG_BEGIN") :
@@ -741,11 +768,13 @@ void handleLine(String line) {
       Serial.println(F("UNSUPPORTED:E32_OLED_IMG_DATA"));
     }
   } else if (line == "E32_OLED_IMG_END") {
-    if (oledImgActive && oledReady) {
+    // Idempotent: a retried END (lost ACK) redisplays the same image.
+    if ((oledImgActive || oledImgShown) && oledReady) {
       oled.clearDisplay();
       oled.drawBitmap(0, 0, oledImgBuffer, 128, 64, SSD1306_WHITE);
       oled.display();
       oledImgActive = false;
+      oledImgShown = true;
       Serial.println(F("OK:E32_OLED_IMG"));
     } else {
       Serial.println(F("UNSUPPORTED:E32_OLED_IMG"));
@@ -796,6 +825,9 @@ void handleLine(String line) {
 }
 
 void setup() {
+  // Larger RX buffer: OLED image chunks must not be dropped while a
+  // slow command (color measure, OLED redraw) blocks the loop.
+  Serial.setRxBufferSize(1024);
   Serial.begin(115200);
   for (int i = 0; i < 4; i++) {
     touchPinMode(TOUCH_PINS[i]);
@@ -809,30 +841,13 @@ void setup() {
 }
 
 void loop() {
+  touchPoll();
   progTick();
   blePoll();
   if (Serial.available()) {
     handleLine(Serial.readStringUntil('\n'));
-  }
-  // 터치 입력은 10ms 간격으로 읽고, 3회 연속 같은 값일 때만
-  // 상태 변화로 인정해 잡음에 의한 오작동을 막습니다.
-  static uint32_t lastPoll = 0;
-  if (millis() - lastPoll < 10) return;
-  lastPoll = millis();
-  for (int i = 0; i < 4; i++) {
-    bool pressed = digitalRead(TOUCH_PINS[i]) == HIGH;
-    if (pressed == touchCandidate[i]) {
-      if (touchStableCount[i] < 3) touchStableCount[i]++;
-    } else {
-      touchCandidate[i] = pressed;
-      touchStableCount[i] = 1;
-    }
-    if (touchStableCount[i] >= 3 && touchCandidate[i] != touchLast[i]) {
-      touchLast[i] = touchCandidate[i];
-      Serial.print(F("EVENT:E32_TOUCH_"));
-      Serial.print(TOUCH_PINS[i]);
-      Serial.print(':');
-      Serial.println(touchLast[i] ? 1 : 0);
-    }
+    // A slow command may have blocked polling; sample again right
+    // away so a press that is still held is reported immediately.
+    touchPoll();
   }
 }

@@ -240,29 +240,34 @@ const convertBlock = (blocks, block, level, ctx) => {
     }
 };
 
-const hatOpcodes = ['event_whenflagclicked', 'sejongMicrobit_whenStart'];
-
 /**
- * Build a MicroPython program from the first micro:bit hat stack.
+ * Build a MicroPython program from the micro:bit start stack (the
+ * upload-mode entry point), else the green-flag stack, else the
+ * first micro:bit stack.
  * @returns {{code: string, unsupported: string[]} | null} null when the
  * project has no micro:bit blocks.
  */
 const generateMicrobitPython = vm => {
     const targets = (vm && vm.runtime && vm.runtime.targets) || [];
-    let chosen = null;
     let hasMicrobit = false;
     for (const target of targets) {
         const blocks = (target.blocks && target.blocks._blocks) || {};
         if (Object.values(blocks).some(block => block.opcode.startsWith('sejongMicrobit_'))) {
             hasMicrobit = true;
         }
-        const topLevel = Object.values(blocks).filter(block => block.topLevel);
-        const hat = topLevel.find(block => hatOpcodes.includes(block.opcode));
-        const device = topLevel.find(block => block.opcode.startsWith('sejongMicrobit_'));
-        if (!chosen && (hat || device)) {
-            chosen = {blocks, startId: (hat || device).id};
-        }
     }
+    const findStack = predicate => {
+        for (const target of targets) {
+            const blocks = (target.blocks && target.blocks._blocks) || {};
+            const topLevel = Object.values(blocks).filter(block => block.topLevel);
+            const found = topLevel.find(predicate);
+            if (found) return {blocks, startId: found.id};
+        }
+        return null;
+    };
+    const chosen = findStack(block => block.opcode === 'sejongMicrobit_whenStart') ||
+        findStack(block => block.opcode === 'event_whenflagclicked') ||
+        findStack(block => block.opcode.startsWith('sejongMicrobit_'));
     if (!hasMicrobit || !chosen) return null;
     const ctx = {unsupported: [], radio: false};
     const body = convertStack(chosen.blocks, chosen.startId, 0, ctx);

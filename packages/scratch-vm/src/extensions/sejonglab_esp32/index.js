@@ -95,7 +95,10 @@ class SejongLabEsp32Blocks {
         runtime.on('RUNTIME_DISPOSED', () => {
             this.bus.disconnect().catch(() => {});
         });
-        // PROJECT_START is emitted by Runtime.greenFlag() itself.
+        // Start-block convention (all boards): realtime mode runs device
+        // blocks under the standard green-flag hat; the board "start"
+        // hat below is the upload/download-mode entry point. It also
+        // fires on green flag so existing realtime projects keep working.
         runtime.on('PROJECT_START', () => {
             this._started = true;
         });
@@ -121,7 +124,7 @@ class SejongLabEsp32Blocks {
                 cmd('connect', 'ESP32 연결하기'),
                 cmd('disconnect', 'ESP32 연결 끊기'),
                 bool('isConnected', 'ESP32 연결됨?'),
-                hat('whenStart', 'ESP32 시작 시 (깃발 클릭)'),
+                hat('whenStart', 'ESP32 시작 시 (업로드 모드)'),
                 '---',
                 cmd('pinMode', '[PIN]번 핀 모드를 [MODE]로 설정', {
                     PIN: {type: ArgumentType.STRING, menu: 'gpioPins', defaultValue: '2'},
@@ -358,12 +361,39 @@ class SejongLabEsp32Blocks {
 
     async oledImageSend (bytes) {
         if (!this.bus.isConnected()) return false;
-        // Register each reply wait before sending its command, so a fast
-        // ACK cannot slip past unnoticed.
-        const beginReply = this.bus.waitForLine(
-            ['OK:E32_OLED_IMG_BEGIN', 'UNSUPPORTED:E32_OLED_IMG_BEGIN'], 2000);
-        await this.bus.send(`E32_OLED_IMG_BEGIN:128:64:${bytes.length}`);
-        const begin = await beginReply;
+        if (this._oledSending) {
+            this.bus.handleLine('[OLED 이미지] 이미 전송 중이에요. 잠시 기다려 주세요');
+            return false;
+        }
+        this._oledSending = true;
+        try {
+            return await this._oledImageTransfer(bytes);
+        } finally {
+            this._oledSending = false;
+        }
+    }
+
+    // Send one command and wait for its reply, retrying on timeout.
+    // Chunk writes are idempotent (same offset overwrites), BEGIN
+    // resets the buffer and END redisplays, so every step is safe to
+    // resend when an ACK is lost to a busy board or a full RX buffer.
+    async _oledCommand (command, okLines, unsupportedLines) {
+        for (let attempt = 0; attempt < 3; attempt++) {
+            // Register the reply wait before sending, so a fast ACK
+            // cannot slip past unnoticed.
+            const reply = this.bus.waitForLine(
+                [...okLines, ...unsupportedLines], 3000);
+            await this.bus.send(command);
+            const line = await reply;
+            if (line) return line;
+        }
+        return null;
+    }
+
+    async _oledImageTransfer (bytes) {
+        const begin = await this._oledCommand(
+            `E32_OLED_IMG_BEGIN:128:64:${bytes.length}`,
+            ['OK:E32_OLED_IMG_BEGIN'], ['UNSUPPORTED:E32_OLED_IMG_BEGIN']);
         if (!begin) {
             this.bus.handleLine('[OLED 이미지] 전송 실패: 보드 응답이 없어요');
             return false;
@@ -374,27 +404,24 @@ class SejongLabEsp32Blocks {
                 '기본 ESP32 펌웨어를 최신으로 올렸는지 확인해 주세요');
             return false;
         }
-        const chunkSize = 96;
+        const chunkSize = 48;
         for (let offset = 0; offset < bytes.length; offset += chunkSize) {
             const chunk = bytes.subarray(offset, offset + chunkSize);
-            const ackReply = this.bus.waitForLine(
-                [`OK:E32_OLED_IMG_DATA:${offset}`, 'UNSUPPORTED:E32_OLED_IMG_DATA'],
-                2000);
-            await this.bus.send(
-                `E32_OLED_IMG_DATA:${offset}:${bytesToBase64(chunk)}`);
-            const ack = await ackReply;
-            const percent = Math.round(
-                Math.min(offset + chunkSize, bytes.length) / bytes.length * 100);
-            this.bus.handleLine(`[OLED 이미지] 전송 중 ${percent}%`);
+            const ack = await this._oledCommand(
+                `E32_OLED_IMG_DATA:${offset}:${bytesToBase64(chunk)}`,
+                [`OK:E32_OLED_IMG_DATA:${offset}`],
+                ['UNSUPPORTED:E32_OLED_IMG_DATA']);
             if (!ack || ack.startsWith('UNSUPPORTED')) {
                 this.bus.handleLine('[OLED 이미지] 전송 실패: 보드 응답이 없어요');
                 return false;
             }
+            const percent = Math.round(
+                Math.min(offset + chunkSize, bytes.length) / bytes.length * 100);
+            this.bus.handleLine(`[OLED 이미지] 전송 중 ${percent}%`);
         }
-        const doneReply = this.bus.waitForLine(
-            ['OK:E32_OLED_IMG', 'UNSUPPORTED:E32_OLED_IMG'], 2000);
-        await this.bus.send('E32_OLED_IMG_END');
-        const done = await doneReply;
+        const done = await this._oledCommand(
+            'E32_OLED_IMG_END',
+            ['OK:E32_OLED_IMG'], ['UNSUPPORTED:E32_OLED_IMG']);
         const shown = Boolean(done && done.startsWith('OK'));
         this.bus.handleLine(shown ?
             '[OLED 이미지] 표시 완료' : '[OLED 이미지] 표시 실패');

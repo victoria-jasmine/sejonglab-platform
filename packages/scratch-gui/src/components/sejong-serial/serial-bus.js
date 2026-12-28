@@ -99,27 +99,39 @@ const createBus = () => {
             }
             bus.emit();
         },
-        async send (line, options) {
-            if (bus.mode === 'upload' && !(options && options.force)) return false;
-            if (!bus.port || !bus.port.writable) return false;
-            const writer = bus.port.writable.getWriter();
-            try {
-                await writer.write(new TextEncoder().encode(`${line}\n`));
-            } finally {
-                writer.releaseLock();
-            }
-            return true;
+        // Writes are serialized through a queue: getWriter() throws while
+        // another write holds the lock, so concurrent block sends (a
+        // touch hat firing during an OLED image transfer, reporter
+        // polling, ...) used to fail intermittently.
+        sendQueue: Promise.resolve(),
+        enqueueWrite (bytes) {
+            const write = async () => {
+                if (!bus.port || !bus.port.writable) return false;
+                const writer = bus.port.writable.getWriter();
+                try {
+                    await writer.write(bytes);
+                } finally {
+                    writer.releaseLock();
+                }
+                return true;
+            };
+            const result = bus.sendQueue.then(write, write);
+            bus.sendQueue = result.catch(() => {});
+            return result;
         },
-        async sendRaw (text, options) {
-            if (bus.mode === 'upload' && !(options && options.force)) return false;
-            if (!bus.port || !bus.port.writable) return false;
-            const writer = bus.port.writable.getWriter();
-            try {
-                await writer.write(new TextEncoder().encode(text));
-            } finally {
-                writer.releaseLock();
+        send (line, options) {
+            if (bus.mode === 'upload' && !(options && options.force)) {
+                return Promise.resolve(false);
             }
-            return true;
+            if (!bus.port || !bus.port.writable) return Promise.resolve(false);
+            return bus.enqueueWrite(new TextEncoder().encode(`${line}\n`));
+        },
+        sendRaw (text, options) {
+            if (bus.mode === 'upload' && !(options && options.force)) {
+                return Promise.resolve(false);
+            }
+            if (!bus.port || !bus.port.writable) return Promise.resolve(false);
+            return bus.enqueueWrite(new TextEncoder().encode(text));
         },
         request (key, command, timeoutMs = 800) {
             if (!bus.port || bus.mode === 'upload') {

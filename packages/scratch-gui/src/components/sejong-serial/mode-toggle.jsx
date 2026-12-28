@@ -28,14 +28,14 @@ const ModeToggle = () => {
             <button
                 className={classNames(styles.toggleButton, {[styles.toggleActive]: mode === 'realtime'})}
                 onClick={handleRealtime}
-                title="블록 실행 시 바로 보드로 전송"
+                title="깃발을 클릭했을 때 블록으로 보드를 바로 실행"
             >
                 {'실시간 모드'}
             </button>
             <button
                 className={classNames(styles.toggleButton, {[styles.toggleActive]: mode === 'upload'})}
                 onClick={handleUpload}
-                title="블록을 스케치로 변환해 보드에 업로드"
+                title="보드 시작 시 (업로드 모드) 블록 아래 프로그램을 보드에 저장"
             >
                 {'업로드 모드'}
             </button>

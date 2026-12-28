@@ -95,9 +95,10 @@ class SejongLabEsp32S3Blocks {
         runtime.on('RUNTIME_DISPOSED', () => {
             this.bus.disconnect().catch(() => {});
         });
-        // PROJECT_START is emitted by Runtime.greenFlag() itself.
-        // (PROJECT_RUN_START only fires once a thread is already running,
-        // so a lone device start stack would never trigger.)
+        // Start-block convention (all boards): realtime mode runs device
+        // blocks under the standard green-flag hat; the board "start"
+        // hat below is the upload/download-mode entry point. It also
+        // fires on green flag so existing realtime projects keep working.
         runtime.on('PROJECT_START', () => {
             this._started = true;
         });
@@ -128,7 +129,7 @@ class SejongLabEsp32S3Blocks {
                 {
                     opcode: 'whenStart',
                     blockType: BlockType.HAT,
-                    text: 'ESP32-S3 시작 시 (깃발 클릭)',
+                    text: 'ESP32-S3 시작 시 (업로드 모드)',
                     isEdgeActivated: true,
                     restartExistingThreads: true
                 },

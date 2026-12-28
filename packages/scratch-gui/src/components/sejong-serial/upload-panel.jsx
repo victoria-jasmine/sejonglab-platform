@@ -68,7 +68,7 @@ const UploadPanel = ({vm}) => {
         }
         const {lines, unsupported} = generateProgram(vm);
         if (!lines.length) {
-            setStatus('다운로드할 블록이 없어요. 시작 블록 아래에 장치 블록을 배치해 주세요.');
+            setStatus('다운로드할 블록이 없어요. 보드 "시작 시 (업로드 모드)" 블록 아래에 장치 블록을 배치해 주세요.');
             return;
         }
         if (!bus.isConnected()) {
@@ -127,8 +127,9 @@ const UploadPanel = ({vm}) => {
                 </button>
             </div>
             <div className={styles.hintText}>
-                {'업로드 모드에서는 블록을 실행해도 보드로 실시간 전송되지 않아요. ' +
-                    '"장치에 다운로드"를 누르면 블록 프로그램이 보드에 저장돼 전원을 켤 때 자동으로 실행됩니다. ' +
+                {'실시간 모드에서는 깃발을 클릭했을 때 블록 아래 장치 블록이 바로 실행돼요. ' +
+                    '업로드 모드에서는 보드 "시작 시 (업로드 모드)" 블록이 진입점이며, ' +
+                    '"장치에 다운로드"를 누르면 그 아래 프로그램이 보드에 저장돼 전원을 켤 때 자동으로 실행됩니다. ' +
                     '아래 스케치를 .ino로 내려받아 Arduino IDE에서 업로드하는 방법도 그대로 쓸 수 있어요.'}
             </div>
             <div className={styles.serialRow}>

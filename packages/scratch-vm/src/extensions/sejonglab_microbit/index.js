@@ -66,9 +66,10 @@ class SejongLabMicrobitBlocks {
         runtime.on('RUNTIME_DISPOSED', () => {
             this.bus.disconnect().catch(() => {});
         });
-        // PROJECT_START is emitted by Runtime.greenFlag() itself.
-        // (PROJECT_RUN_START only fires once a thread is already running,
-        // so a lone device start stack would never trigger.)
+        // Start-block convention (all boards): realtime mode runs device
+        // blocks under the standard green-flag hat; the board "start"
+        // hat below is the upload/download-mode entry point. It also
+        // fires on green flag so existing realtime projects keep working.
         runtime.on('PROJECT_START', () => {
             this._started = true;
         });
@@ -95,7 +96,7 @@ class SejongLabMicrobitBlocks {
                 cmd('disconnect', '마이크로비트 V2 연결 끊기'),
                 bool('isConnected', '마이크로비트 V2 연결됨?'),
                 '---',
-                hat('whenStart', '마이크로비트 V2 메인 프로그램 시작 (깃발 클릭)'),
+                hat('whenStart', '마이크로비트 V2 메인 프로그램 시작 (업로드 모드)'),
                 hat('whenButton', '버튼 [BTN]가 눌렸을 때', {BTN: menuArg('buttons', 'A')}),
                 hat('whenPinConnected', '포트 [PIN]가 연결됐을 때', {
                     PIN: {type: ArgumentType.STRING, menu: 'touchPins', defaultValue: '0'}

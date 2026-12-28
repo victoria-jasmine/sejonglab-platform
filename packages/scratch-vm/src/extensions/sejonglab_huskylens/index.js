@@ -54,6 +54,10 @@ class SejongLabHuskyLensBlocks {
         this.runtime = runtime;
         this.bus = getSerialBus();
         this._started = false;
+        // Start-block convention (all boards): realtime mode runs device
+        // blocks under the standard green-flag hat; the board "start"
+        // hat below is the upload/download-mode entry point. It also
+        // fires on green flag so existing realtime projects keep working.
         runtime.on('PROJECT_START', () => {
             this._started = true;
         });
@@ -79,7 +83,7 @@ class SejongLabHuskyLensBlocks {
             subcategoryPrefix: '허스키렌즈',
             subcategories: ['기본', '결과', 'ID 결과', '개수', 'ID 개수', '학습', '화면', '저장'],
             blocks: [
-                hat('whenStart', '허스키렌즈 시작 시 (깃발 클릭)'),
+                hat('whenStart', '허스키렌즈 시작 시 (업로드 모드)'),
                 cmd('init', '허스키렌즈 [MODE] 초기화 성공할 때까지', {
                     MODE: menuArg('linkModes', 'I2C')
                 }),

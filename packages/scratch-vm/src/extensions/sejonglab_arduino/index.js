@@ -37,6 +37,10 @@ class SejongLabArduinoBlocks {
         this.bus = getSerialBus();
         this._lastBtSeq = {};
         this._started = false;
+        // Start-block convention (all boards): realtime mode runs device
+        // blocks under the standard green-flag hat; the board "start"
+        // hat below is the upload/download-mode entry point. It also
+        // fires on green flag so existing realtime projects keep working.
         runtime.on('PROJECT_START', () => {
             this._started = true;
         });
@@ -65,7 +69,7 @@ class SejongLabArduinoBlocks {
                 {
                     opcode: 'whenStart',
                     blockType: BlockType.HAT,
-                    text: '아두이노 시작 시 (깃발 클릭)',
+                    text: '아두이노 시작 시 (업로드 모드)',
                     isEdgeActivated: true,
                     restartExistingThreads: true
                 },

@@ -362,36 +362,41 @@ const convertBlock = (blocks, block, ctx) => {
     }
 };
 
-const hatOpcodes = [
-    'event_whenflagclicked',
+// Upload/download-mode entry points, in priority order: the board
+// "start" hat is the standard entry for every board; the green-flag
+// stack is accepted too so realtime projects convert unchanged.
+const boardStartOpcodes = [
     'sejongEsp32Basic_whenStart',
     'sejongEsp32S3_whenStart',
     'sejongArduino_whenStart',
-    'sejongHuskyLens_whenStart'
+    'sejongHuskyLens_whenStart',
+    'sejongMicrobit_whenStart'
 ];
 
 /**
- * Build a stored program from the first hat stack (or first device stack).
+ * Build a stored program from the board start stack, else the
+ * green-flag stack, else the first device stack.
  * @returns {{lines: string[], unsupported: string[]}}
  */
 const generateProgram = vm => {
     const ctx = {unsupported: []};
     const targets = (vm && vm.runtime && vm.runtime.targets) || [];
-    let chosen = null;
-    for (const target of targets) {
-        const blocks = (target.blocks && target.blocks._blocks) || {};
-        const topLevel = Object.values(blocks).filter(block => block.topLevel);
-        const hat = topLevel.find(block => hatOpcodes.includes(block.opcode));
-        const device = topLevel.find(block =>
+    const findStack = predicate => {
+        for (const target of targets) {
+            const blocks = (target.blocks && target.blocks._blocks) || {};
+            const topLevel = Object.values(blocks).filter(block => block.topLevel);
+            const found = topLevel.find(predicate);
+            if (found) return {blocks, startId: found.id};
+        }
+        return null;
+    };
+    const chosen = findStack(block => boardStartOpcodes.includes(block.opcode)) ||
+        findStack(block => block.opcode === 'event_whenflagclicked') ||
+        findStack(block =>
             block.opcode.startsWith('sejongArduino_') ||
             block.opcode.startsWith('sejongEsp32Basic_') ||
             block.opcode.startsWith('sejongEsp32S3_') ||
             block.opcode.startsWith('sejongHuskyLens_'));
-        if (hat || device) {
-            chosen = {blocks, startId: (hat || device).id};
-            break;
-        }
-    }
     if (!chosen) return {lines: [], unsupported: []};
     const lines = convertStack(chosen.blocks, chosen.startId, ctx);
     return {lines, unsupported: [...new Set(ctx.unsupported)]};
