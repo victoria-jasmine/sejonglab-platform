@@ -17,8 +17,8 @@
  * limitations under the License.
  */
 /**
- * @file 5x5 matrix input field.
- * Displays an editable 5x5 matrix for controlling LED arrays.
+ * @file Matrix input field.
+ * Displays an editable matrix (5x5 by default, configurable) for LED arrays.
  * @author khanning@gmail.com (Kreg Hanning)
  */
 import { FieldBitmap, FieldBitmapFromJsonConfig } from '@blockly/field-bitmap'
@@ -61,7 +61,7 @@ class FieldMatrix extends FieldBitmap {
    * @returns The new field instance.
    */
   static fromJson(options: FieldMatrixConfig): FieldMatrix {
-    return new FieldMatrix(options.matrix)
+    return new FieldMatrix(options.matrix, undefined, options)
   }
 
   /**
@@ -75,7 +75,7 @@ class FieldMatrix extends FieldBitmap {
   static readonly THUMBNAIL_NODE_SIZE = 4
 
   /**
-   * Fixed size of each matrix thumbnail node, in px.
+   * Padding between matrix thumbnail nodes, in px.
    */
   static readonly THUMBNAIL_NODE_PAD = 1
 
@@ -94,14 +94,16 @@ class FieldMatrix extends FieldBitmap {
     validator?: Blockly.FieldValidator<number[][]>,
     config?: FieldMatrixConfig,
   ) {
+    const width = config?.width ?? 5
+    const height = config?.height ?? 5
     const initialValue =
       Array.isArray(value) || value === Blockly.Field.SKIP_SETUP
         ? value
-        : (FieldMatrix.arrayify(value) ?? Blockly.Field.SKIP_SETUP)
+        : (FieldMatrix.arrayify(value, width, height) ?? Blockly.Field.SKIP_SETUP)
 
     super(initialValue, validator, {
-      width: 5,
-      height: 5,
+      width,
+      height,
       buttons: { randomize: false, clear: false },
       ...config,
     })
@@ -117,15 +119,19 @@ class FieldMatrix extends FieldBitmap {
    * character other than '0' is a lit LED. Commas and whitespace are ignored,
    * and a short string is padded with unlit LEDs.
    * @param value The value for this field represented as a string of 1s and 0s.
+   * @param width The number of LEDs in each row.
+   * @param height The number of rows of LEDs.
    * @returns A 2D array representation of the same value, or null if the value
    *     is not a string.
    */
-  private static arrayify(value: unknown): number[][] | null {
+  private static arrayify(value: unknown, width = 5, height = 5): number[][] | null {
     if (typeof value !== 'string') return null
-    const leds = value.replace(/[\s,]/g, '').padEnd(25, LEDState.OFF)
+    const leds = value.replace(/[\s,]/g, '').padEnd(width * height, LEDState.OFF)
     const result = []
-    for (let row = 0; row < 5; row++) {
-      result.push([...leds.slice(row * 5, row * 5 + 5)].map((led) => ((led as LEDState) === LEDState.OFF ? 0 : 1)))
+    for (let row = 0; row < height; row++) {
+      result.push(
+        [...leds.slice(row * width, row * width + width)].map((led) => ((led as LEDState) === LEDState.OFF ? 0 : 1)),
+      )
     }
     return result
   }
@@ -151,7 +157,10 @@ class FieldMatrix extends FieldBitmap {
     if (Array.isArray(newValue)) {
       return super.doClassValidation_(newValue) ?? null
     } else {
-      return super.doClassValidation_(FieldMatrix.arrayify(newValue) ?? []) ?? null
+      return (
+        super.doClassValidation_(FieldMatrix.arrayify(newValue, this.getImageWidth(), this.getImageHeight()) ?? []) ??
+        null
+      )
     }
   }
 
@@ -229,10 +238,13 @@ class FieldMatrix extends FieldBitmap {
       this.fieldGroup_,
     )
     this.ledThumbNodes_ = []
-    const nodeSize = FieldMatrix.THUMBNAIL_NODE_SIZE
     const nodePad = FieldMatrix.THUMBNAIL_NODE_PAD
-    for (let i = 0; i < 5; i++) {
-      for (let n = 0; n < 5; n++) {
+    const nodeSize = Math.max(
+      1,
+      Math.floor((FieldMatrix.THUMBNAIL_SIZE - nodePad * (this.getImageWidth() + 1)) / this.getImageWidth()),
+    )
+    for (let i = 0; i < this.getImageHeight(); i++) {
+      for (let n = 0; n < this.getImageWidth(); n++) {
         const attr = {
           x: (nodeSize + nodePad) * n + nodePad,
           y: (nodeSize + nodePad) * i + nodePad,
@@ -337,7 +349,9 @@ class FieldMatrix extends FieldBitmap {
    * @param state 1 to turn every LED on, or 0 to turn every LED off.
    */
   private setAllLeds(state: 0 | 1) {
-    const matrix = Array.from({ length: 5 }, () => new Array<number>(5).fill(state))
+    const matrix = Array.from({ length: this.getImageHeight() }, () =>
+      new Array<number>(this.getImageWidth()).fill(state),
+    )
     this.fireIntermediateChangeEvent(matrix)
     this.setValue(matrix, false)
   }
@@ -486,7 +500,7 @@ class FieldMatrix extends FieldBitmap {
 }
 
 interface FieldMatrixConfig extends FieldBitmapFromJsonConfig {
-  matrix: string
+  matrix?: string
 }
 
 /**

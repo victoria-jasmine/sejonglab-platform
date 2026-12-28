@@ -42,3 +42,25 @@ Blockly.Blocks.matrix = {
     })
   },
 }
+
+Blockly.Blocks.matrix8 = {
+  /**
+   * Block for 8x8 matrix value (Arduino dot matrix).
+   */
+  init: function (this: Blockly.Block) {
+    this.jsonInit({
+      message0: '%1',
+      args0: [
+        {
+          type: 'field_matrix',
+          name: 'MATRIX',
+          width: 8,
+          height: 8,
+        },
+      ],
+      outputShape: Constants.OUTPUT_SHAPE_ROUND,
+      output: 'Number',
+      extensions: ['colours_pen'],
+    })
+  },
+}

@@ -205,7 +205,16 @@ const deviceCommand = (blocks, block) => {
     case 'sejongArduino_matrixInit':
         return `MATRIX_INIT:${m('DIN', '6')}:${m('CS', '7')}:${m('CLK', '8')}`;
     case 'sejongArduino_matrixBright': return `MATRIX_BRIGHT:${clamp(n('LEVEL', 8), 0, 15)}`;
-    case 'sejongArduino_matrixShow': return `MATRIX_SHOW:${s('PATTERN', '')}`;
+    case 'sejongArduino_matrixShow': {
+        // Matrix field value is 64 chars; older projects stored comma rows.
+        const raw = s('PATTERN', '').replace(/[^01,]/g, '');
+        const rows = raw.includes(',') ? raw.split(',') :
+            (raw.padEnd(64, '0').match(/.{8}/g) || []);
+        const pattern = rows.slice(0, 8)
+            .map(row => row.padEnd(8, '0').slice(0, 8))
+            .join(',');
+        return `MATRIX_SHOW:${pattern}`;
+    }
     case 'sejongArduino_matrixOff': return 'MATRIX_OFF';
     // ESP32-S3
     case 'sejongEsp32S3_pinMode': return `ESP32_PIN_MODE:${m('PIN', '0')}:${m('MODE', 'OUTPUT')}`;

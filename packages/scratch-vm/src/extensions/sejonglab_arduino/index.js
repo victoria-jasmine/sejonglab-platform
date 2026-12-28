@@ -419,11 +419,12 @@ class SejongLabArduinoBlocks {
                 {
                     opcode: 'matrixShow',
                     blockType: BlockType.COMMAND,
-                    text: '표시하기 [PATTERN]',
+                    text: '[PATTERN] 표시하기',
                     arguments: {
                         PATTERN: {
-                            type: ArgumentType.STRING,
-                            defaultValue: '01100110,11111111,11111111,11111111,01111110,00111100,00011000,00000000'
+                            type: ArgumentType.MATRIX8,
+                            defaultValue:
+                                '0110011011111111111111111111111101111110001111000001100000000000'
                         }
                     }
                 },
@@ -713,7 +714,13 @@ class SejongLabArduinoBlocks {
     }
 
     matrixShow (args) {
-        const pattern = Cast.toString(args.PATTERN).replace(/[^01,]/g, '');
+        // Matrix field value is 64 chars; older projects stored comma rows.
+        const raw = Cast.toString(args.PATTERN).replace(/[^01,]/g, '');
+        const rows = raw.includes(',') ? raw.split(',') :
+            (raw.padEnd(64, '0').match(/.{8}/g) || []);
+        const pattern = rows.slice(0, 8)
+            .map(row => row.padEnd(8, '0').slice(0, 8))
+            .join(',');
         return this.bus.send(`MATRIX_SHOW:${pattern}`);
     }
 
